@@ -21,6 +21,7 @@ import { SelectionOverlay } from '../components/canvas/SelectionOverlay';
 import { toTransformStyle, screenToWorld } from './camera';
 import type { Point } from './camera';
 import type { CanvasEntity, PDFDocumentEntity } from './sceneGraph';
+import { EFFECT_GRADIENT_STOPS, calculateStrokeGradientCoords } from './effectGradients';
 import { GridBackground } from './GridBackground';
 import { CanvasEntities } from './CanvasEntities';
 import { PdfPagePickerModal } from '../components/pdf/PdfPagePickerModal';
@@ -1138,6 +1139,16 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
       ? '#AE198D'
       : currentPen.color;
 
+  // Milestone 39: the live preview uses the same deterministic anchor/phase as
+  // the committed stroke (identical stroke ID + points[0]) for a seamless pen-up.
+  const liveGradientCoords = liveStroke ? calculateStrokeGradientCoords(liveStroke) : null;
+  const liveEffectPaint =
+    liveStroke?.effect === 'rainbow'
+      ? 'url(#liveRainbowGradient)'
+      : liveStroke?.effect === 'galaxy'
+      ? 'url(#liveGalaxyGradient)'
+      : liveStroke?.color;
+
   const hlWidth = Math.max(8, inking.highlighter.thickness * camera.scale);
   const hlHeight = Math.max(3, inking.highlighter.thickness * 0.35 * camera.scale);
 
@@ -1329,7 +1340,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
           )}
 
           {/* 2. Real-Time Live Pen Stroke Overlay */}
-          {liveStroke && (
+          {liveStroke && liveGradientCoords && (
             <svg
               id="liveStrokeOverlay"
               style={{
@@ -1347,57 +1358,49 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
                 <linearGradient
                   id="liveRainbowGradient"
                   gradientUnits="userSpaceOnUse"
-                  x1="0"
-                  y1="0"
-                  x2="300"
-                  y2="300"
+                  x1={liveGradientCoords.x1}
+                  y1={liveGradientCoords.y1}
+                  x2={liveGradientCoords.x2}
+                  y2={liveGradientCoords.y2}
                   spreadMethod="repeat"
                 >
-                  <stop offset="0%" stopColor="#E71224" />
-                  <stop offset="20%" stopColor="#F36323" />
-                  <stop offset="40%" stopColor="#FED430" />
-                  <stop offset="60%" stopColor="#02A556" />
-                  <stop offset="80%" stopColor="#0069BF" />
-                  <stop offset="100%" stopColor="#914BB8" />
+                  {EFFECT_GRADIENT_STOPS.rainbow.map((stop) => (
+                    <stop
+                      key={stop.offset}
+                      offset={`${stop.offset * 100}%`}
+                      stopColor={stop.color}
+                    />
+                  ))}
                 </linearGradient>
                 <linearGradient
                   id="liveGalaxyGradient"
                   gradientUnits="userSpaceOnUse"
-                  x1="0"
-                  y1="0"
-                  x2="300"
-                  y2="300"
+                  x1={liveGradientCoords.x1}
+                  y1={liveGradientCoords.y1}
+                  x2={liveGradientCoords.x2}
+                  y2={liveGradientCoords.y2}
                   spreadMethod="repeat"
                 >
-                  <stop offset="0%" stopColor="#3C1053" />
-                  <stop offset="35%" stopColor="#AD217B" />
-                  <stop offset="70%" stopColor="#46CDCF" />
-                  <stop offset="100%" stopColor="#E1B12C" />
+                  {EFFECT_GRADIENT_STOPS.galaxy.map((stop) => (
+                    <stop
+                      key={stop.offset}
+                      offset={`${stop.offset * 100}%`}
+                      stopColor={stop.color}
+                    />
+                  ))}
                 </linearGradient>
               </defs>
               {liveStroke.outlineD ? (
                 <path
                   d={liveStroke.outlineD}
-                  fill={
-                    liveStroke.effect === 'rainbow'
-                      ? 'url(#liveRainbowGradient)'
-                      : liveStroke.effect === 'galaxy'
-                      ? 'url(#liveGalaxyGradient)'
-                      : liveStroke.color
-                  }
+                  fill={liveEffectPaint}
                   stroke="none"
                 />
               ) : (
                 <path
                   d={liveStroke.pathD}
                   fill="none"
-                  stroke={
-                    liveStroke.effect === 'rainbow'
-                      ? 'url(#liveRainbowGradient)'
-                      : liveStroke.effect === 'galaxy'
-                      ? 'url(#liveGalaxyGradient)'
-                      : liveStroke.color
-                  }
+                  stroke={liveEffectPaint}
                   strokeWidth={liveStroke.width}
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -1407,7 +1410,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
                 <polyline
                   points={`${liveStroke.arrowStartGeometry.wing1.x},${liveStroke.arrowStartGeometry.wing1.y} ${liveStroke.arrowStartGeometry.tip.x},${liveStroke.arrowStartGeometry.tip.y} ${liveStroke.arrowStartGeometry.wing2.x},${liveStroke.arrowStartGeometry.wing2.y}`}
                   fill="none"
-                  stroke={liveStroke.color}
+                  stroke={liveEffectPaint}
                   strokeWidth={liveStroke.width}
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -1417,7 +1420,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
                 <polyline
                   points={`${liveStroke.arrowEndGeometry.wing1.x},${liveStroke.arrowEndGeometry.wing1.y} ${liveStroke.arrowEndGeometry.tip.x},${liveStroke.arrowEndGeometry.tip.y} ${liveStroke.arrowEndGeometry.wing2.x},${liveStroke.arrowEndGeometry.wing2.y}`}
                   fill="none"
-                  stroke={liveStroke.color}
+                  stroke={liveEffectPaint}
                   strokeWidth={liveStroke.width}
                   strokeLinecap="round"
                   strokeLinejoin="round"

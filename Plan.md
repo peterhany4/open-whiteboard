@@ -1,17 +1,96 @@
 # Open Whiteboard — REA Investigation & Full Recreation Master Plan (`plan.md`)
 
-## 1. Agent Operating Rules (STRICT QUOTA & STATE MACHINE PROTOCOL)
-You are an AI coding agent connected to **REA (`morluto/rea`)** via MCP/CLI. Your mission is to reverse-engineer and build a pixel-accurate, full-featured local clone of **Microsoft Whiteboard** (including exact UI/UX, original SVG icons, Dark Mode, all inking/canvas tools, and local Image/PDF annotation).
+## 1. Agent Operating Rules & Multi-Agent Protocol (Spec Kit + REA + Dual Agents)
 
-**CRITICAL RULES FOR EVERY SESSION:**
+This project operates on a strict **Dual-Agent Architecture** governed by **GitHub Spec Kit** (`.specify/memory/constitution.md`), **REA (`morluto/rea`)**, and automated **Guard Skills**.
 
-### Part A: User-Mandated Development Lifecycle & Permission Gate (STRICT ENFORCEMENT)
-- **Zero Unsolicited Implementation:** NEVER implement or modify code without explicit, written permission from the user.
-- **Step 1 (Milestone Definition):** Propose or write the new milestone and its sub-tasks directly in `Plan.md`.
-- **Step 2 (User Evaluation):** Stop and wait for the user to read, review, and evaluate the proposed milestone in `Plan.md`.
-- **Step 3 (Prompt Generation):** When the user approves and specifies which milestone to proceed with, generate a complete, self-contained implementation prompt for that milestone. Always include GitHub commit and push as the standard final step (unless the user explicitly states otherwise).
-- **Step 4 (User Prompt Review):** Stop and wait for the user to evaluate and approve the prompt.
-- **Step 5 (Execution):** Only start implementing code after the user sends the prompt back or explicitly commands execution.
+### Role Definitions & Division of Labor
+
+```
+┌────────────────────────────────────────────────────────┐
+│  Agent Alpha: Gemini 3.8 Flash (agy CLI)                │
+│  Role: Architect, REA Investigator & Spec Kit Author   │
+│  Tools: REA (mcp/rea), Web Search, docs-guard          │
+│  Scope: Reverse engineering, milestone planning,       │
+│         spec.md / plan.md / tasks.md authoring,         │
+│         and generating OpenCode Handoff Briefs.        │
+│  Rule: ZERO unsolicited production coding in src/.     │
+└──────────────────────────┬─────────────────────────────┘
+                           │ Handoff Prompt
+                           ▼
+┌────────────────────────────────────────────────────────┐
+│  Agent Beta: DeepSeek V4.1 Flash (OpenCode)            │
+│  Role: Lead Implementer, Test Author & Builder         │
+│  Tools: clean-code-guard, test-guard, docs-guard, git  │
+│  Scope: Writing code in src/, test scripts in scratch/,│
+│         verifying npm run build, checking off tasks,   │
+│         and committing/pushing to GitHub.              │
+│  Rule: Strict adherence to Spec Kit tasks; no drift.   │
+└────────────────────────────────────────────────────────┘
+```
+
+---
+
+### Step-by-Step Multi-Agent Lifecycle
+
+#### Phase 1: Architecture, REA & Spec Kit (Gemini 3.8 Flash — agy CLI)
+1. **Target Investigation:** Investigate Microsoft Whiteboard bundles or binaries with REA (`inspect_analysis_view`, `trace_javascript_semantics`, decompilation, CDP).
+2. **Spec Kit Authoring:**
+   - Run `speckit-specify` → Create `.specify/specs/<feature>/spec.md` (user scenarios, acceptance criteria).
+   - Run `speckit-plan` → Create `.specify/specs/<feature>/plan.md` (technical architecture + extracted REA evidence/formulas).
+   - Run `speckit-tasks` → Create `.specify/specs/<feature>/tasks.md` (sequenced checklist).
+3. **Spec Audit (`docs-guard`):** Run `docs-guard` to eliminate documentation-vs-code drift and verify all referenced module IDs and symbols.
+4. **Master Plan Update:** Add the new Milestone and sub-tasks to Section 3 of `Plan.md`.
+5. **Mandatory OpenCode Handoff Brief:** Gemini **MUST** end the turn by outputting a copy-paste-ready Markdown prompt block explicitly crafted for OpenCode DeepSeek V4.1 Flash.
+
+#### Phase 2: Implementation & Quality Gates (DeepSeek V4.1 Flash — OpenCode)
+1. **Prompt Injection:** The user pastes the Gemini-generated brief into OpenCode.
+2. **Implementation:** DeepSeek implements the code in `src/` following `tasks.md`.
+3. **Quality Gate 1 (`clean-code-guard`):** Immediately audit changed code against Clean Code, SOLID, DRY, KISS, YAGNI, and LLM anti-patterns.
+4. **Test Authoring & Quality Gate 2 (`test-guard`):** Write `scratch/test_milestone<X>_<name>.js` and audit with `test-guard` for real assertions and edge-case coverage.
+5. **Build Verification:** Run `node scratch/test_*.js` and `npm run build` (must pass with 0 errors).
+6. **Sync & Git Push:** Mark completed items `[x]` in `tasks.md` and `Plan.md`, update Section 4, and commit/push to Git.
+
+---
+
+### Mandatory OpenCode Handoff Prompt Template
+Whenever Agent Alpha (Gemini) completes a planning turn, it must output the following template:
+
+````markdown
+```text
+You are Agent Beta (Lead Implementer).
+Execute Milestone [X]: [Milestone Name] following .specify/specs/[feature-name]/tasks.md.
+
+Context & Evidence:
+- Specification: .specify/specs/[feature-name]/spec.md
+- Technical Plan: .specify/specs/[feature-name]/plan.md
+- REA Evidence: [Logged in Plan.md Section 2]
+
+Quality Gates & Execution Steps:
+1. Implement the required modules/changes in src/ as defined in tasks.md.
+2. Run clean-code-guard on all modified files.
+3. Write test script scratch/test_milestone[X]_[name].js and audit with test-guard.
+4. Execute: node scratch/test_milestone[X]_[name].js (must pass).
+5. Execute: npm run build (must succeed with 0 errors).
+6. Run docs-guard on Plan.md and mark completed subtasks as [x].
+7. Update Plan.md Section 4 (Session Handoff Tracker).
+8. Commit and push:
+   git add -A
+   git commit -m "feat(milestone-[X]): [Descriptive commit message]"
+   git push origin [branch]
+```
+````
+
+---
+
+### Session Startup Cheatsheet
+
+| Environment | Model | Session Opener | Ground Truth Files |
+| :--- | :--- | :--- | :--- |
+| **`agy` CLI** | Gemini 3.8 Flash | *"Read Plan.md and constitution.md. Let's plan Milestone [X]: [Feature]."* | `Plan.md`, `.specify/memory/constitution.md`, REA targets |
+| **`opencode`** | DeepSeek V4.1 Flash | *Paste the OpenCode Handoff Brief provided by Gemini.* | `Plan.md`, `.specify/specs/<feature>/tasks.md` |
+
+---
 
 ### Part B: Persistent Memory, Token Quota & REA Reverse-Engineering Protocol
 1. **Read Persistent Memory First:** Always read **Section 2 (REA Evidence Registry)** and **Section 4 (Session Handoff Tracker)** before calling any tools. If `ROOT_EVIDENCE_ID` or a local `--snapshot` / `--evidence-bundle` already exists in Section 2, **DO NOT** re-run `analyze_javascript_application` on the entire bundle folder. Query the cached evidence using `inspect_analysis_view`.
@@ -74,6 +153,7 @@ You are an AI coding agent connected to **REA (`morluto/rea`)** via MCP/CLI. You
 | **Natural Handwriting Engine (Bitangent Envelopes, Segment Folding & Velocity Calligraphy)** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `blueboard/chunks/45330.*.js`, `46977.*.js`, `BoardEditorComponent-84781932.*.js` | Modules 188610, 357044, 917068, 316556, 317294, 946193, 170887, 154175 | Authentic linear pressure affine curve R(p) = R_base * (1.5*p + 0.25) (Module 188610), circle bitangent envelope algorithm with circular joints (Module 357044), Schneider least-squares Bezier segment folding with scale-adaptive tolerance (Module 316556), collinear point simplifier (Module 317294), dynamic velocity calligraphy modulation for mouse/touch, velocity extrapolation stroke tip predictor (Module 170887), direct requestAnimationFrame inking render loop (Module 154175) |
 | **Inking End-Stroke Parity, 5 Unified Pen Slots & Color Picker** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `blueboard/chunks/40049.*.js`, `45330.*.js`, `53113.*.js`, `8854.*.js` | Modules 357044, 900158, 786285, 4101, 12248, 578889, 434554 | Module 357044 exact run rendering loop `(i === e.length - 1 || isNaN(e[i].outgoingTangent1.x)) && (renderBitangentRun(nodes, s, i), s = i + 1)`, elimination of end-stroke truncation bug, 5 unified standard pen slots (Pen1..Pen5) with default swatches, custom Color Picker integration with hex/RGB support in PenPopover |
 | **Circle Arc Sweep Orientation & Full Hemispherical Cap Parity** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `blueboard/chunks/45330.*.js` | Modules 357044, 247778 | Module 247778 exact circularArc definition `A rx,ry 0 ${a ? 1 : 0} ${h ? 0 : 1} o,n` with `h = !0` evaluating to sweep flag 0, elimination of inverted half-cut circle caps, full convex bullet dome caps on start and end |
+| **Dynamic Per-Stroke Rainbow & Galaxy Inking** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `BoardEditorComponent-84781932.*.js`, `8854.*.js`, `40049.*.js` | Modules 917068, 133066, 40049, 65345, 30962 | Module 917068 `ensurePattern` per-stroke anchoring `patternTransform: translate(beginPoint.x, beginPoint.y) scale(0.5, 0.5)`, deterministic phase offset $\phi$, compact 100px diagonal vector at 45°, complete elimination of location/camera-zoom color locking, translation and SVG export parity |
 
 
 ---
@@ -777,9 +857,41 @@ You are an AI coding agent connected to **REA (`morluto/rea`)** via MCP/CLI. You
 
 ---
 
-## 4. Session Handoff & Resume Tracker
-> **Agent Note:** Always update these 3 fields before ending your response so the user can resume seamlessly after a rate limit or model switch.
+### Milestone 39: Dynamic Per-Stroke Rainbow & Galaxy Inking (Location & Zoom Invariance Parity)
+- [x] **39.1 Dynamic Per-Stroke Shader Architecture (Modules 917068, 133066 & 40049):**
+  - In `src/canvas/effectGradients.ts` (shared pure module) and `src/canvas/CanvasEntities.tsx`:
+    - Eliminate static world-origin `#wbRainbowGradient` and `#wbGalaxyGradient` that locked strokes to a static global coordinate grid.
+    - Implement `calculateStrokeGradientCoords(stroke)` anchoring gradient coordinates $(x_1, y_1)$ to each stroke's initial point $p_0 = \text{stroke.points}[0]$ with deterministic phase offset $\phi \in [0, 1)$ derived from `stroke.id`.
+    - Apply diagonal cycle period $L \approx 100\text{px}$ ($\Delta x = \Delta y \approx 70.71\text{px}$) with seamless color stop wrapping so handwriting and short strokes visibly transition through full color spectrum.
+    - Dynamically render per-stroke `<linearGradient id={`wb-effect-${stroke.id}`} ...>` in SVG `<defs>` and bind stroke fill/stroke to `url(#wb-effect-${stroke.id})`, with Module 133066 fallback colors when a paint server is unavailable.
+- [x] **39.2 Real-Time Live Inking Viewport Synchronization:**
+  - In `src/canvas/CanvasViewport.tsx`:
+    - Dynamically anchor `liveRainbowGradient` and `liveGalaxyGradient` in `#liveStrokeOverlay` to `liveStroke.points[0]` with matching $100\text{px}$ diagonal period.
+    - Ensure zero flicker, color flash, or pop-in when transitioning from live inking preview to committed scene stroke on pointer release, because both states derive the same phase from the shared stroke ID and the same anchor from `points[0]`.
+- [x] **39.3 Spatial Translation Invariance & Vector SVG Export Parity:**
+  - In `src/canvas/SelectionOverlay.tsx` & `src/tools/clipboard.ts`:
+    - Verify that translating strokes shifts `stroke.points[0]` in lockstep, preserving identical stroke colors without background grid morphing; clipboard paste preserves effect properties and generates fresh stroke IDs.
+  - In `src/tools/ExportEngine.ts`:
+    - Update standalone vector SVG export to emit per-stroke anchored gradient definitions through `buildEffectGradientSvgDefs`, matching `calculateStrokeGradientCoords`.
+- [x] **39.4 Automated Test Verification, Clean Production Build & Git Commit / Push:**
+  - Create test script `scratch/test_milestone39_effect_colors.js` verifying:
+    1. Per-stroke origin anchoring (drawing at (2500, 2500) produces identical dynamic spectrum as (0, 0)).
+    2. Camera zoom invariance (proportional color cycle across handwriting scale, including camera round-trips at 3.0x and 5.0x).
+    3. Deterministic phase variation across consecutive strokes.
+    4. Non-zero gradient vector safety on zero-width vertical strokes and single-tap dots.
+    5. Translation invariance (zero color shift during object dragging) and live/committed pen-up gradient continuity.
+    6. Seamless palette wrapping and standalone SVG export parity.
+  - Run `node scratch/test_milestone39_effect_colors.js` and verify all assertions pass.
+  - Run `npm run build` with 0 TypeScript/lint errors.
+  - Update `Plan.md` and commit/push all changes to GitHub.
 
-- **Last Completed Sub-Task:** `38.3 Automated Test Verification, Clean Production Build & Git Commit / Push (Milestone 38 Complete)`
-- **Current Active Sub-Task:** `Milestone 38 Complete, awaiting user review and next instructions`
-- **Next Recommended Prompt:** `"Proceed with next feature milestone or user guidance"`
+---
+
+## 4. Session Handoff & Resume Tracker
+> **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
+
+- **Last Completed Sub-Task:** `Milestone 39 Complete: Dynamic Per-Stroke Rainbow & Galaxy Inking implemented, verified, built, and documented.`
+- **Current Active Sub-Task:** `Milestone 39 Complete — no active implementation task.`
+- **Active Spec Kit Path:** `.specify/specs/039-rainbow-galaxy-colors/`
+- **Next Recommended Action for Gemini (agy):** *Review Milestone 39 implementation and begin Milestone 40 REA investigation + Spec Kit authoring.*
+- **Next Recommended Action for OpenCode:** *Await the next OpenCode Handoff Brief from Agent Alpha.*

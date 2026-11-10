@@ -22,6 +22,13 @@ import type {
   ReactionEntity,
 } from '../canvas/sceneGraph';
 import { penTool } from './PenTool';
+import {
+  buildEffectGradientSvgDefs,
+  getEffectGradientId,
+  getEffectGradientPaint,
+  isStrokeEffect,
+} from '../canvas/effectGradients';
+import type { StrokeEffect } from '../canvas/effectGradients';
 
 export interface ExportOptions {
   scale?: number; // 2 for High-Res, 3 for Super-Res
@@ -435,25 +442,15 @@ export class ExportEngine {
 
     let svgElements = '';
 
-    // Defs for gradients
-    const defs = `
-      <defs>
-        <linearGradient id="wbRainbowGradient" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="300" y2="300" spreadMethod="repeat">
-          <stop offset="0%" stop-color="#E71224" />
-          <stop offset="20%" stop-color="#F36323" />
-          <stop offset="40%" stop-color="#FED430" />
-          <stop offset="60%" stop-color="#02A556" />
-          <stop offset="80%" stop-color="#0069BF" />
-          <stop offset="100%" stop-color="#914BB8" />
-        </linearGradient>
-        <linearGradient id="wbGalaxyGradient" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="300" y2="300" spreadMethod="repeat">
-          <stop offset="0%" stop-color="#3C1053" />
-          <stop offset="35%" stop-color="#AD217B" />
-          <stop offset="70%" stop-color="#46CDCF" />
-          <stop offset="100%" stop-color="#E1B12C" />
-        </linearGradient>
-      </defs>
-    `;
+    // Per-stroke anchored effect gradients (Milestone 39)
+    const effectStrokes = sorted.filter(
+      (entity): entity is InkStrokeEntity & { effect: StrokeEffect } =>
+        entity.type === 'stroke' && isStrokeEffect(entity.effect)
+    );
+    const effectGradientIds = new Set(
+      effectStrokes.map((stroke) => getEffectGradientId(stroke.id))
+    );
+    const defs = buildEffectGradientSvgDefs(effectStrokes);
 
     // Background rect
     if (bgMode !== 'transparent') {
@@ -466,12 +463,7 @@ export class ExportEngine {
         const stroke = ent as InkStrokeEntity;
         const isHighlighter = stroke.tool === 'highlighter' || stroke.isHighlighter;
         const outlineD = !isHighlighter ? penTool.generateStrokeOutline(stroke.points, stroke.width) : '';
-        const color =
-          stroke.effect === 'rainbow'
-            ? 'url(#wbRainbowGradient)'
-            : stroke.effect === 'galaxy'
-            ? 'url(#wbGalaxyGradient)'
-            : stroke.color;
+        const color = getEffectGradientPaint(stroke, effectGradientIds);
         const opacity = isHighlighter ? (bgMode === 'dark' ? '0.55' : '0.38') : '1.0';
 
         if (outlineD) {

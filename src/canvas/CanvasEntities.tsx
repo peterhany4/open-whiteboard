@@ -10,8 +10,20 @@ interface CanvasEntitiesProps {
 
 import { penTool } from '../tools/PenTool';
 import { useTheme } from '../theme/ThemeProvider';
+import {
+  EFFECT_GRADIENT_STOPS,
+  calculateStrokeGradientCoords,
+  getEffectGradientId,
+  getEffectGradientPaint,
+  isStrokeEffect,
+} from './effectGradients';
+import type { StrokeEffect } from './effectGradients';
 
-const RenderStroke: React.FC<{ stroke: InkStrokeEntity; isDark?: boolean }> = memo(({ stroke, isDark = false }) => {
+const RenderStroke: React.FC<{
+  stroke: InkStrokeEntity;
+  isDark?: boolean;
+  effectGradientIds: ReadonlySet<string>;
+}> = memo(({ stroke, isDark = false, effectGradientIds }) => {
   const isHighlighter = stroke.tool === 'highlighter' || stroke.isHighlighter;
   // Milestone 29.2: Render variable-width outline ribbon for graphic tablets
   const outlineD = !isHighlighter ? penTool.generateStrokeOutline(stroke.points, stroke.width) : '';
@@ -24,12 +36,8 @@ const RenderStroke: React.FC<{ stroke: InkStrokeEntity; isDark?: boolean }> = me
     ? penTool.getArrowHeadForEnd(stroke.points, stroke.width)
     : null;
 
-  const strokeColor =
-    stroke.effect === 'rainbow'
-      ? 'url(#wbRainbowGradient)'
-      : stroke.effect === 'galaxy'
-      ? 'url(#wbGalaxyGradient)'
-      : stroke.color;
+  // Milestone 39: each effect stroke paints with its own anchored gradient.
+  const strokeColor = getEffectGradientPaint(stroke, effectGradientIds);
 
   return (
     <g id={`stroke-${stroke.id}`}>
@@ -94,6 +102,15 @@ export const CanvasEntities: React.FC<CanvasEntitiesProps> = memo(({ entities })
   const penStrokes: InkStrokeEntity[] = [];
   const otherEntities: CanvasEntity[] = [];
 
+  // Only visible effect strokes need paint-server definitions. Culling them
+  // keeps large boards (>500 strokes) cheap while guaranteeing every rendered
+  // effect stroke has its gradient mounted.
+  const effectStrokes = entities.filter(
+    (entity): entity is InkStrokeEntity & { effect: StrokeEffect } =>
+      entity.type === 'stroke' && isStrokeEffect(entity.effect)
+  );
+  const effectGradientIds = new Set(effectStrokes.map((stroke) => getEffectGradientId(stroke.id)));
+
   for (const entity of entities) {
     if (entity.type === 'stroke') {
       const stroke = entity as InkStrokeEntity;
@@ -114,53 +131,48 @@ export const CanvasEntities: React.FC<CanvasEntitiesProps> = memo(({ entities })
 
   return (
     <>
-      {/* Permanent SVG Defs for Canvas Effects (Persistent across culling & zero-stroke states) */}
-      <svg
-        id="wb-permanent-effect-defs"
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          width: 0,
-          height: 0,
-          overflow: 'hidden',
-          pointerEvents: 'none',
-        }}
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient
-            id="wbRainbowGradient"
-            gradientUnits="userSpaceOnUse"
-            x1="0"
-            y1="0"
-            x2="300"
-            y2="300"
-            spreadMethod="repeat"
-          >
-            <stop offset="0%" stopColor="#E71224" />
-            <stop offset="20%" stopColor="#F36323" />
-            <stop offset="40%" stopColor="#FED430" />
-            <stop offset="60%" stopColor="#02A556" />
-            <stop offset="80%" stopColor="#0069BF" />
-            <stop offset="100%" stopColor="#914BB8" />
-          </linearGradient>
-          <linearGradient
-            id="wbGalaxyGradient"
-            gradientUnits="userSpaceOnUse"
-            x1="0"
-            y1="0"
-            x2="300"
-            y2="300"
-            spreadMethod="repeat"
-          >
-            <stop offset="0%" stopColor="#3C1053" />
-            <stop offset="35%" stopColor="#AD217B" />
-            <stop offset="70%" stopColor="#46CDCF" />
-            <stop offset="100%" stopColor="#E1B12C" />
-          </linearGradient>
-        </defs>
-      </svg>
+      {/* Per-Stroke Effect Gradient Defs (Milestone 39) */}
+      {effectStrokes.length > 0 && (
+        <svg
+          id="wb-effect-defs"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: 0,
+            height: 0,
+            overflow: 'hidden',
+            pointerEvents: 'none',
+          }}
+          aria-hidden="true"
+        >
+          <defs>
+            {effectStrokes.map((stroke) => {
+              const coords = calculateStrokeGradientCoords(stroke);
+              return (
+                <linearGradient
+                  key={coords.id}
+                  id={coords.id}
+                  gradientUnits="userSpaceOnUse"
+                  x1={coords.x1}
+                  y1={coords.y1}
+                  x2={coords.x2}
+                  y2={coords.y2}
+                  spreadMethod="repeat"
+                >
+                  {EFFECT_GRADIENT_STOPS[stroke.effect].map((stop) => (
+                    <stop
+                      key={stop.offset}
+                      offset={`${stop.offset * 100}%`}
+                      stopColor={stop.color}
+                    />
+                  ))}
+                </linearGradient>
+              );
+            })}
+          </defs>
+        </svg>
+      )}
 
       {/* 1. Background Vector Highlighter Layer (Rendered beneath text widgets, zIndex: 90) */}
       {highlighterStrokes.length > 0 && (
@@ -179,7 +191,12 @@ export const CanvasEntities: React.FC<CanvasEntitiesProps> = memo(({ entities })
           }}
         >
           {highlighterStrokes.map((stroke) => (
-            <RenderStroke key={stroke.id} stroke={stroke} isDark={isDark} />
+            <RenderStroke
+              key={stroke.id}
+              stroke={stroke}
+              isDark={isDark}
+              effectGradientIds={effectGradientIds}
+            />
           ))}
         </svg>
       )}
@@ -222,7 +239,12 @@ export const CanvasEntities: React.FC<CanvasEntitiesProps> = memo(({ entities })
           }}
         >
           {penStrokes.map((stroke) => (
-            <RenderStroke key={stroke.id} stroke={stroke} isDark={isDark} />
+            <RenderStroke
+              key={stroke.id}
+              stroke={stroke}
+              isDark={isDark}
+              effectGradientIds={effectGradientIds}
+            />
           ))}
         </svg>
       )}
