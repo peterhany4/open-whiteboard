@@ -9,14 +9,14 @@ This project operates on a strict **Dual-Agent Architecture** governed by **GitH
 ```
 ┌────────────────────────────────────────────────────────┐
 │  Agent Alpha: Gemini 3.8 Flash (agy CLI)                │
-│  Role: Architect, REA Investigator & Spec Kit Author   │
+│  Role: Architect, REA Investigator & Reviewer          │
 │  Tools: REA (mcp/rea), Web Search, docs-guard          │
 │  Scope: Reverse engineering, milestone planning,       │
 │         spec.md / plan.md / tasks.md authoring,         │
-│         and generating OpenCode Handoff Briefs.        │
+│         and Phase 3 Architectural Review & Sign-Off.   │
 │  Rule: ZERO unsolicited production coding in src/.     │
 └──────────────────────────┬─────────────────────────────┘
-                           │ Handoff Prompt
+                           │ 1. Handoff Brief
                            ▼
 ┌────────────────────────────────────────────────────────┐
 │  Agent Beta: DeepSeek V4.1 Flash (OpenCode)            │
@@ -26,6 +26,13 @@ This project operates on a strict **Dual-Agent Architecture** governed by **GitH
 │         verifying npm run build, checking off tasks,   │
 │         and committing/pushing to GitHub.              │
 │  Rule: Strict adherence to Spec Kit tasks; no drift.   │
+└──────────────────────────┬─────────────────────────────┘
+                           │ 2. Implementation & Git Commit
+                           ▼
+┌────────────────────────────────────────────────────────┐
+│  Phase 3: Architectural Review & Sign-Off (Gemini)      │
+│  Scope: Diff audit, test validation, build sanity,     │
+│         and Milestone Approval or Fix Brief.           │
 └────────────────────────────────────────────────────────┘
 ```
 
@@ -50,6 +57,13 @@ This project operates on a strict **Dual-Agent Architecture** governed by **GitH
 4. **Test Authoring & Quality Gate 2 (`test-guard`):** Write `scratch/test_milestone<X>_<name>.js` and audit with `test-guard` for real assertions and edge-case coverage.
 5. **Build Verification:** Run `node scratch/test_*.js` and `npm run build` (must pass with 0 errors).
 6. **Sync & Git Push:** Mark completed items `[x]` in `tasks.md` and `Plan.md`, update Section 4, and commit/push to Git.
+
+#### Phase 3: Architectural Review & Milestone Sign-Off (Gemini 3.8 Flash — agy CLI)
+1. **Commit & Diff Audit:** Audit the Git commit / diff and modified files against `spec.md`, `plan.md`, `tasks.md`, and REA formulas.
+2. **Quality Verification:** Independently execute the test suite (`node scratch/test_*.js`) and production build (`npm run build`).
+3. **Sign-Off Verdict:**
+   - **APPROVED**: Formally sign off on milestone completion, verify `Plan.md` and `tasks.md` state, and transition to planning the next milestone.
+   - **CHANGES REQUESTED**: Output a targeted, copy-paste-ready **"Fix / Refinement Brief"** for DeepSeek detailing the specific issues and lines to adjust.
 
 ---
 
@@ -87,8 +101,9 @@ Quality Gates & Execution Steps:
 
 | Environment | Model | Session Opener | Ground Truth Files |
 | :--- | :--- | :--- | :--- |
-| **`agy` CLI** | Gemini 3.8 Flash | *"Read Plan.md and constitution.md. Let's plan Milestone [X]: [Feature]."* | `Plan.md`, `.specify/memory/constitution.md`, REA targets |
-| **`opencode`** | DeepSeek V4.1 Flash | *Paste the OpenCode Handoff Brief provided by Gemini.* | `Plan.md`, `.specify/specs/<feature>/tasks.md` |
+| **`agy` CLI (Plan)** | Gemini 3.8 Flash | *"Read Plan.md and constitution.md. Let's plan Milestone [X]: [Feature]."* | `Plan.md`, `.specify/memory/constitution.md`, REA targets |
+| **`opencode` (Build)** | DeepSeek V4.1 Flash | *Paste the OpenCode Handoff Brief provided by Gemini.* | `Plan.md`, `.specify/specs/<feature>/tasks.md` |
+| **`agy` CLI (Review)** | Gemini 3.8 Flash | *"DeepSeek finished Milestone [X]. Review what was done."* | `git diff`, `scratch/test_*.js`, `npm run build` |
 
 ---
 
@@ -890,8 +905,8 @@ Quality Gates & Execution Steps:
 ## 4. Session Handoff & Resume Tracker
 > **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
 
-- **Last Completed Sub-Task:** `Milestone 39 Complete: Dynamic Per-Stroke Rainbow & Galaxy Inking implemented, verified, built, and documented.`
-- **Current Active Sub-Task:** `Milestone 39 Complete — no active implementation task.`
-- **Active Spec Kit Path:** `.specify/specs/039-rainbow-galaxy-colors/`
-- **Next Recommended Action for Gemini (agy):** *Review Milestone 39 implementation and begin Milestone 40 REA investigation + Spec Kit authoring.*
-- **Next Recommended Action for OpenCode:** *Await the next OpenCode Handoff Brief from Agent Alpha.*
+- **Last Completed Sub-Task:** `Milestone 39 Reviewed & Approved: Dynamic Per-Stroke Rainbow & Galaxy Inking verified with 28/28 assertions and clean build.`
+- **Current Active Sub-Task:** `Milestone 39 Formally Signed Off. Multi-Agent Protocol upgraded to 3-Phase Lifecycle (Architecture -> Implementation -> Review & Sign-Off).`
+- **Active Spec Kit Path:** `N/A (Ready for Milestone 40 specification)`
+- **Next Recommended Action for Gemini (agy):** `"Read Plan.md and constitution.md. Let's plan Milestone 40: [Feature Name]"`
+- **Next Recommended Action for OpenCode:** *Awaiting Milestone 40 Handoff Brief from Gemini*
