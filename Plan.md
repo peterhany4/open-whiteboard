@@ -170,6 +170,7 @@ Quality Gates & Execution Steps:
 | **Circle Arc Sweep Orientation & Full Hemispherical Cap Parity** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `blueboard/chunks/45330.*.js` | Modules 357044, 247778 | Module 247778 exact circularArc definition `A rx,ry 0 ${a ? 1 : 0} ${h ? 0 : 1} o,n` with `h = !0` evaluating to sweep flag 0, elimination of inverted half-cut circle caps, full convex bullet dome caps on start and end |
 | **Dynamic Per-Stroke Rainbow & Galaxy Inking** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `BoardEditorComponent-84781932.*.js`, `8854.*.js`, `40049.*.js` | Modules 917068, 133066, 40049, 65345, 30962 | Module 917068 `ensurePattern` per-stroke anchoring `patternTransform: translate(beginPoint.x, beginPoint.y) scale(0.5, 0.5)`, deterministic phase offset $\phi$, compact 100px diagonal vector at 45°, complete elimination of location/camera-zoom color locking, translation and SVG export parity |
 | **Magnetic Alignment Guides & Object Snapping (Smart Guides)** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `blueboard/chunks/BoardEditorComponent-852bcd1f.*.js`, `BoardEditorComponent-3257753e.*.js`, `44315.*.js` | Lines 200–213, Lines 6 & 16 | Modules 852bcd1f (functions T, L, B, O, H, K, R), 3257753e, 422723, 386294. SimpleAlignment (edges and centers), PositionAlignment (gap spacing), dxAdjusted/dyAdjusted, screen-invariant threshold $\tau = 8/\text{scale}$, break-away threshold $14/\text{scale}$, Alt key bypass, SVG guide lines, EnableAlignmentSnapping ECS flag |
+| **Rebuilt Highlighter Engine & QuickBar Removal** | `C:\Program Files\PdfCraft\pdfcraft.exe` & `storytold/pdfcraft` | `crates/ui-egui/src/comments.rs`, `crates/render/src/text.rs`, `crates/render/src/raster.rs` | Lines 184–222, 271–284, 3269–3277 | PdfCraft `CommentTool::Highlight` parity, total elimination of Type 1 text-selection quickbar (`#wb-pdf-text-toolbar`) and in-page highlight annotations, nearest glyph search with 3.0x vertical penalty, merged line rectangles, unified InkStrokeEntity with zIndex 90, mixBlendMode multiply/screen, full eraser & spatial document anchoring parity |
 
 
 ---
@@ -952,11 +953,49 @@ Quality Gates & Execution Steps:
 
 ---
 
+### Milestone 41: Rebuild Highlighter Engine (PdfCraft Parity & Text-Selection QuickBar Removal)
+- [ ] **41.1 Removal of Type 1 PDF Text-Selection QuickBar & Annotations (`src/components/canvas/PDFDocumentWidget.tsx`, `src/tools/EraserTool.ts`, `src/canvas/sceneGraph.ts`, `src/canvas/pdfHighlightCommands.ts`):**
+  - Completely eliminate `#wb-pdf-text-toolbar`, `handleApplyHighlight`, 5-color highlight buttons, and `<svg className="wb-pdf-page-highlights">` from `PDFDocumentWidget.tsx`.
+  - Ensure text selection with the `Select` tool is purely for reading and copying (`Ctrl+C` / native clipboard copy) without any floating toolbar popups or in-page highlight annotations.
+  - Remove bespoke PDF highlight hit-testing and `removePDFHighlight` calls in `EraserTool.ts`.
+  - Clean up / deprecate `docEntity.highlights` and legacy functions in `pdfHighlightCommands.ts`.
+- [ ] **41.2 PDF Text Spatial Registry Glyphs Registration (`src/canvas/pdfTextRegistry.ts`, `src/components/canvas/PDFDocumentWidget.tsx`):**
+  - Add `glyphsByDocPage` map and registration methods (`registerDocPageGlyphs`, `getDocPageGlyphs`) to `pdfTextRegistry.ts`.
+  - In `PDFDocumentWidget.tsx`: register extracted layout glyphs with `pdfTextRegistry` during page text parsing.
+- [ ] **41.3 Core Dual-Mode Pen Highlighter Rebuild (`src/tools/HighlighterTool.ts`):**
+  - Rebuild `HighlighterToolEngine` with PdfCraft parity:
+    - Mode A (Over PDF Text): Query page glyphs from `pdfTextRegistry`. Detect proximity via `findNearestGlyph(x, y)` (3.0x vertical penalty). Compute continuous line rectangles (`computeMergedLineRects`). In `onPointerUp`, create straight `InkStrokeEntity` objects per line (wrapped in an atomic undo group for multi-line drags).
+    - Mode B (Over Canvas / Diagrams / Margins): Draw freehand chisel-tip highlighter strokes with Catmull-Rom Bezier smoothing and tremor filtering.
+  - Support magnetic ruler edge snapping in freehand mode.
+- [ ] **41.4 Canvas Layering, Live Preview & Blend Mode Parity (`src/canvas/CanvasViewport.tsx`, `src/canvas/CanvasEntities.tsx`):**
+  - Synchronize `#liveHighlighterOverlay` with `mixBlendMode: isDark ? 'screen' : 'multiply'`, `strokeLinecap="square"`, and `opacity: isDark ? 0.55 : 0.38`.
+  - Ensure all committed highlighters render at `zIndex: 90` with identical multiply/screen composite.
+- [ ] **41.5 EraserTool, Spatial Document Anchoring & ExportEngine Parity (`src/tools/EraserTool.ts`, `src/components/canvas/SelectionOverlay.tsx`, `src/tools/ExportEngine.ts`):**
+  - Verify standard Stroke and Point erasing on all highlighter strokes in `sceneStore`.
+  - Verify spatial document anchoring: moving an unlocked PDF translates overlapping highlighter strokes in unison.
+  - Verify standalone Vector SVG and High-Res PNG export parity via `ExportEngine.ts`.
+- [ ] **41.6 Automated Test Verification, Clean Production Build & Git Commit / Push:**
+  - Author automated test suite `scratch/test_milestone41_highlighter_rebuild.js` covering:
+    1. Total removal of Type 1 QuickBar elements and `docEntity.highlights`.
+    2. Nearest-glyph search with 3.0x vertical penalty.
+    3. Merged line rectangle generation.
+    4. Pen Highlighter over PDF text creating `InkStrokeEntity` objects with `zIndex: 90`.
+    5. Multi-line drag generating atomic undo groups.
+    6. Freehand chisel-tip strokes on blank canvas.
+    7. Universal stroke eraser deletion and undo/redo.
+    8. Spatial document anchoring translation.
+    9. Camera zoom scale invariance (0.1x to 10.0x).
+  - Run `node scratch/test_milestone41_highlighter_rebuild.js` (100% assertions must pass).
+  - Run `npm run build` with 0 TypeScript/lint errors across renderer and electron.
+  - Update `Plan.md` and commit/push changes.
+
+---
+
 ## 4. Session Handoff & Resume Tracker
 > **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
 
 - **Last Completed Sub-Task:** `Milestone 40 Complete: Magnetic Alignment Guides & Object Snapping verified with 33/33 assertions and clean renderer/electron build.`
-- **Current Active Sub-Task:** `Milestone 40 shipped. Awaiting next milestone specification.`
-- **Active Spec Kit Path:** `.specify/specs/040-object-alignment-snapping/tasks.md`
-- **Next Recommended Action for Gemini (agy):** *Review Milestone 40 implementation and plan the next milestone.*
-- **Next Recommended Action for OpenCode:** `Await next milestone specification or user-directed follow-up work.`
+- **Current Active Sub-Task:** `Milestone 41 Specification & Planning Complete. Ready for Agent Beta (OpenCode) implementation.`
+- **Active Spec Kit Path:** `.specify/specs/041-highlighter-rebuild/tasks.md`
+- **Next Recommended Action for Gemini (agy):** *Await Agent Beta's implementation and review git diff, tests, and production build.*
+- **Next Recommended Action for OpenCode:** `Execute Milestone 41 following .specify/specs/041-highlighter-rebuild/tasks.md.`
