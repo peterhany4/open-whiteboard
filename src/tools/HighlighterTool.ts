@@ -1,5 +1,5 @@
 /**
- * Open Whiteboard — Chisel-Tip Highlighter Tool Engine
+ * Open Whiteboard — Dual-Mode Chisel-Tip Highlighter Tool Engine
  *
  * Reverse-Engineered from REA Evidence:
  * - Evidence ID: ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de
@@ -14,19 +14,43 @@
  *     -> mixBlendMode: Light Mode uses "multiply" / "darken", Dark Mode uses calibrated overlay
  *   - Module 807952 & 747567 (chunks/BoardEditorComponent-31743c5a.*.js)
  *     -> Ink anchoring & z-index layer separation (highlighters rendered below ink strokes)
+ * - PdfCraft parity (storytold/pdfcraft):
+ *   - crates/render/src/text.rs -> nearest(x, y) with 3.0x vertical penalty and merged_rects
+ *   - crates/ui-egui/src/comments.rs -> CommentTool::Highlight text line rectangles
+ *
+ * Dual-mode behaviour:
+ * - Mode A (pdf_text): dragging across extractable PDF text snaps to glyph bounds,
+ *   merges consecutive glyphs into continuous line rectangles, and commits one
+ *   crisp horizontal InkStrokeEntity per traversed line.
+ * - Mode B (freehand): drawing over blank canvas, margins, diagrams or scanned
+ *   pages produces smooth Catmull-Rom chisel-tip ink with tremor filtering and
+ *   magnetic ruler edge snapping.
  */
 
 import type { CameraMatrix, Point } from '../canvas/camera';
 import { screenToWorld } from '../canvas/camera';
-import type { InkStrokeEntity, InkStrokePoint, AABB } from '../canvas/sceneGraph';
-import { computeStrokeBounds } from '../canvas/sceneGraph';
+import type { InkStrokeEntity, InkStrokePoint, PDFDocumentEntity } from '../canvas/sceneGraph';
 import { sceneStore } from '../store/sceneStore';
 import { inkingStore } from '../store/inkingStore';
+import { historyManager } from '../canvas/history';
 import { penTool } from './PenTool';
 import { rulerEngine } from './RulerEngine';
-import { pdfTextRegistry, type PDFTextLine } from '../canvas/pdfTextRegistry';
-import type { PDFDocumentEntity, PDFHighlightAnnotation } from '../canvas/sceneGraph';
-import { addPDFHighlight } from '../canvas/pdfHighlightCommands';
+import { pdfTextRegistry, type PDFPageInfo } from '../canvas/pdfTextRegistry';
+import {
+  findNearestGlyph,
+  computeMergedLineRects,
+  type MergedLineRect,
+  type PDFGlyphItem,
+} from '../components/canvas/pdfTextLayout';
+import {
+  buildFreehandHighlightStroke,
+  buildPDFTextHighlightPreviewPath,
+  buildPDFTextHighlightStrokes,
+  getPDFTextHighlightLiveWidth,
+  getTextFallbackWorldThreshold,
+  getTextProximityWorldThreshold,
+  isPointNearTextLine,
+} from './highlighterGeometry';
 
 export interface LiveHighlighterState {
   id: string;
@@ -36,13 +60,24 @@ export interface LiveHighlighterState {
   pathD: string;
 }
 
+type HighlighterMode = 'idle' | 'pdf_text' | 'freehand';
+
 export class HighlighterToolEngine {
   private isDrawing = false;
+  private mode: HighlighterMode = 'idle';
   private strokeId = '';
   private activeRulerEdge: 0 | 1 | 2 = 0;
-  private activeSnappedLine: PDFTextLine | null = null;
+
   private rawPoints: InkStrokePoint[] = [];
   private filteredPoints: InkStrokePoint[] = [];
+
+  // PDF text-snap state (PdfCraft CommentTool::Highlight parity)
+  private targetDoc: PDFDocumentEntity | null = null;
+  private targetPage: PDFPageInfo | null = null;
+  private targetGlyphs: PDFGlyphItem[] | null = null;
+  private startGlyphIdx: number | null = null;
+  private currentGlyphIdx: number | null = null;
+  private activeMergedRects: MergedLineRect[] = [];
 
   // Tremor jitter filter state (Module 726577)
   private jitterOut1: Point = { x: 0, y: 0 };
@@ -64,6 +99,14 @@ export class HighlighterToolEngine {
     return this.isDrawing;
   }
 
+  public getMode(): HighlighterMode {
+    return this.mode;
+  }
+
+  public getCurrentGlyphIndex(): number | null {
+    return this.currentGlyphIdx;
+  }
+
   private emitLiveStroke(stroke: LiveHighlighterState | null) {
     this.currentLiveStroke = stroke;
     for (const listener of this.liveListeners) {
@@ -78,46 +121,54 @@ export class HighlighterToolEngine {
   ) {
     if (e.button !== 0) return;
 
+    this.resetState();
     this.isDrawing = true;
     this.strokeId = `highlighter_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-    const activeInking = inkingStore.getState();
-    const config = activeInking.highlighter;
-
+    const config = inkingStore.getState().highlighter;
     let worldPt = screenToWorld({ x: e.clientX, y: e.clientY }, camera, viewportRect);
 
-    // Magnetic Ruler edge snapping (Module 46977 & 45330)
+    // Magnetic Ruler edge snapping (Module 46977 & 45330). Ruler snapping
+    // takes precedence over PDF text snapping and keeps freehand parity.
     const snapResult = rulerEngine.snapPoint(worldPt);
     worldPt = snapResult.point;
     this.activeRulerEdge = snapResult.edge;
-    this.activeSnappedLine = null;
 
-    // Smart Snap-to-Text when drawing over PDF documents
     if (this.activeRulerEdge === 0) {
-      const allPdfs = sceneStore
-        .getAllEntities()
-        .filter((ent): ent is PDFDocumentEntity => ent.type === 'pdf_document');
-      if (allPdfs.length > 0) {
-        const textSnap = pdfTextRegistry.snapPointToText(worldPt, allPdfs, 12);
-        worldPt = textSnap.point;
-        this.activeSnappedLine = textSnap.snappedLine;
+      const pdfTarget = this.findPDFPageAt(worldPt);
+      if (pdfTarget) {
+        const { doc, page } = pdfTarget;
+        const glyphs = pdfTextRegistry.getDocPageGlyphs(doc.id, page.pageNumber);
+        if (glyphs && glyphs.length > 0) {
+          const relX = worldPt.x - doc.x;
+          const relY = worldPt.y - (doc.y + page.pageOffsetY);
+          const nearestIdx = findNearestGlyph(relX, relY, glyphs);
+          const proximity = getTextProximityWorldThreshold(camera.scale);
+
+          if (
+            nearestIdx !== null &&
+            isPointNearTextLine(relX, relY, glyphs[nearestIdx], proximity)
+          ) {
+            this.mode = 'pdf_text';
+            this.targetDoc = doc;
+            this.targetPage = page;
+            this.targetGlyphs = glyphs;
+            this.startGlyphIdx = nearestIdx;
+            this.currentGlyphIdx = nearestIdx;
+            this.activeMergedRects = computeMergedLineRects(glyphs, nearestIdx, nearestIdx);
+
+            this.seedFreehandPath(worldPt, e.timeStamp || Date.now());
+            this.emitPDFTextPreview(config.color);
+            return;
+          }
+        }
       }
     }
 
-    const startPoint: InkStrokePoint = {
-      x: worldPt.x,
-      y: worldPt.y,
-      pressure: 0.5,
-      time: e.timeStamp || Date.now(),
-    };
-
-    this.rawPoints = [startPoint];
-    this.filteredPoints = [startPoint];
-
-    this.jitterOut1 = { x: worldPt.x, y: worldPt.y };
-    this.jitterOut2 = { x: worldPt.x, y: worldPt.y };
-
-    this.updateLiveStroke(config.thickness, config.color);
+    // Mode B: freehand chisel-tip ink over canvas, margins, diagrams or scanned pages.
+    this.mode = 'freehand';
+    this.seedFreehandPath(worldPt, e.timeStamp || Date.now());
+    this.emitFreehandPreview(config.color, config.thickness);
   }
 
   public onPointerMove(
@@ -134,13 +185,12 @@ export class HighlighterToolEngine {
         ? nativeEvent.getCoalescedEvents()
         : [nativeEvent];
 
-    const activeInking = inkingStore.getState();
-    const config = activeInking.highlighter;
+    const config = inkingStore.getState().highlighter;
 
     for (const ev of events) {
       let worldPt = screenToWorld({ x: ev.clientX, y: ev.clientY }, camera, viewportRect);
 
-      // Snap along locked ruler edge if ruler is active (Module 45330)
+      // Magnetic Ruler edge snapping (Module 45330)
       if (this.activeRulerEdge !== 0) {
         worldPt = rulerEngine.snapPoint(worldPt).point;
       } else {
@@ -148,25 +198,23 @@ export class HighlighterToolEngine {
         if (snapResult.edge !== 0) {
           this.activeRulerEdge = snapResult.edge;
           worldPt = snapResult.point;
-        } else {
-          // Smart Snap-to-Text when drawing over PDF documents
-          const allPdfs = sceneStore
-            .getAllEntities()
-            .filter((ent): ent is PDFDocumentEntity => ent.type === 'pdf_document');
-          if (allPdfs.length > 0) {
-            const textSnap = pdfTextRegistry.snapPointToText(worldPt, allPdfs, 12);
-            worldPt = textSnap.point;
-            if (textSnap.snappedLine) {
-              this.activeSnappedLine = textSnap.snappedLine;
-            }
-          }
         }
+      }
+
+      // A ruler edge engaged mid-drag must not interfere with PDF text snapping.
+      // Transition cleanly to freehand when the ruler becomes active.
+      if (this.mode === 'pdf_text' && this.activeRulerEdge !== 0) {
+        this.switchToFreehand();
       }
 
       const prevPt = this.rawPoints[this.rawPoints.length - 1];
 
       // 1. Deduplication filter (Module 518266: ignore micro-moves < 0.25px)
-      if (Math.abs(worldPt.x - prevPt.x) < 0.25 && Math.abs(worldPt.y - prevPt.y) < 0.25) {
+      if (
+        prevPt &&
+        Math.abs(worldPt.x - prevPt.x) < 0.25 &&
+        Math.abs(worldPt.y - prevPt.y) < 0.25
+      ) {
         continue;
       }
 
@@ -179,133 +227,187 @@ export class HighlighterToolEngine {
       this.rawPoints.push(rawPt);
 
       // 2. Tremor jitter filter (Module 726577: 0.17 * pt + 1.33 * out1 - 0.5 * out2)
-      const smoothedPt = this.applyJitterFilter(rawPt);
-      this.filteredPoints.push(smoothedPt);
-    }
+      this.filteredPoints.push(this.applyJitterFilter(rawPt));
 
-    this.updateLiveStroke(config.thickness, config.color);
+      if (this.mode === 'pdf_text') {
+        const updated = this.updatePDFTextTracking(worldPt, camera.scale);
+        if (updated) {
+          this.emitPDFTextPreview(config.color);
+          continue;
+        }
+
+        // Cursor pulled > 48 screen px away from the text line: seamless freehand fallback.
+        this.switchToFreehand();
+        this.emitFreehandPreview(config.color, config.thickness);
+        continue;
+      }
+
+      this.emitFreehandPreview(config.color, config.thickness);
+    }
   }
 
   public onPointerUp(
     _e?: React.PointerEvent<HTMLDivElement> | PointerEvent
-  ): InkStrokeEntity | null {
-    if (!this.isDrawing) return null;
-    this.isDrawing = false;
-    this.activeRulerEdge = 0;
+  ): InkStrokeEntity[] {
+    if (!this.isDrawing) return [];
 
-    if (this.filteredPoints.length === 0) {
-      this.emitLiveStroke(null);
-      this.activeSnappedLine = null;
-      return null;
-    }
+    const config = inkingStore.getState().highlighter;
+    const doc = this.targetDoc;
+    const page = this.targetPage;
 
-    const activeInking = inkingStore.getState();
-    const config = activeInking.highlighter;
-    const finalPoints = [...this.filteredPoints];
-    const snappedLine = this.activeSnappedLine;
-    const strokeWidth = snappedLine
-      ? Math.max(config.thickness, snappedLine.relHeight)
-      : config.thickness;
-    this.activeSnappedLine = null;
+    if (this.mode === 'pdf_text' && doc && page && this.activeMergedRects.length > 0) {
+      const strokes = buildPDFTextHighlightStrokes({
+        document: doc,
+        page,
+        rects: this.activeMergedRects,
+        color: config.color,
+      });
 
-    const bounds: AABB = computeStrokeBounds(finalPoints, strokeWidth, false);
-
-    // Support freehand highlighter drawing over PDF pages by mapping intersecting strokes into page-relative highlight annotations (Sub-Task 25.2)
-    const allPdfs = sceneStore
-      .getAllEntities()
-      .filter((ent): ent is PDFDocumentEntity => ent.type === 'pdf_document');
-
-    let targetPdf: PDFDocumentEntity | null = null;
-    let targetPage: { pageNumber: number; pageOffsetY: number; width: number; height: number } | null = null;
-
-    if (snappedLine) {
-      targetPdf = allPdfs.find((p) => p.id === snappedLine.docId) || null;
-      if (targetPdf) {
-        targetPage = pdfTextRegistry.getDocPage(targetPdf.id, snappedLine.pageNumber) || null;
+      const isMultiLine = strokes.length > 1;
+      if (isMultiLine) {
+        historyManager.beginUndoGroup('Add PDF Highlight Strokes');
       }
-    }
 
-    if (!targetPage && allPdfs.length > 0) {
-      const midPoint = {
-        x: (bounds.minX + bounds.maxX) / 2,
-        y: (bounds.minY + bounds.maxY) / 2,
-      };
-      for (const pdf of allPdfs) {
-        const found = pdfTextRegistry.findPageAtWorldPoint(pdf, midPoint);
-        if (found) {
-          targetPdf = pdf;
-          targetPage = found;
-          break;
+      try {
+        for (const stroke of strokes) {
+          sceneStore.addEntity(stroke, true);
+        }
+      } finally {
+        if (isMultiLine) {
+          historyManager.endUndoGroup();
         }
       }
-    }
 
-    if (targetPdf && targetPage) {
-      const pageWidth = targetPage.width;
-      const pageHeight = targetPage.height;
-      const pageOffsetY = targetPage.pageOffsetY;
-
-      const relX = Math.max(0, Math.min(1, (bounds.minX - targetPdf.x) / pageWidth));
-      const relY = Math.max(0, Math.min(1, (bounds.minY - (targetPdf.y + pageOffsetY)) / pageHeight));
-      const relW = Math.max(0.005, Math.min(1 - relX, (bounds.maxX - bounds.minX) / pageWidth));
-      const relH = Math.max(0.005, Math.min(1 - relY, (bounds.maxY - bounds.minY) / pageHeight));
-
-      const freehandD = finalPoints
-        .map(
-          (p, idx) =>
-            `${idx === 0 ? 'M' : 'L'} ${(p.x - targetPdf!.x).toFixed(1)} ${(p.y - (targetPdf!.y + pageOffsetY)).toFixed(1)}`
-        )
-        .join(' ');
-
-      const annotation: PDFHighlightAnnotation = {
-        id: this.strokeId,
-        pageNumber: targetPage.pageNumber,
-        color: config.color,
-        rects: [{ relX, relY, width: relW, height: relH }],
-        freehandD,
-        strokeWidth,
-        createdAt: Date.now(),
-      };
-
-      addPDFHighlight(targetPdf.id, annotation);
-
+      this.resetState();
       this.emitLiveStroke(null);
-      this.rawPoints = [];
-      this.filteredPoints = [];
-
-      return null as any;
+      return strokes;
     }
 
-    const strokeEntity: InkStrokeEntity = {
-      id: this.strokeId,
-      type: 'stroke',
-      tool: 'highlighter',
-      color: config.color,
-      width: strokeWidth,
-      points: finalPoints,
-      isHighlighter: true,
-      zIndex: 150, // Highlighters anchor below normal pen ink (zIndex 200)
-      bounds,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
+    if (this.mode === 'freehand' && this.filteredPoints.length > 0) {
+      const stroke = buildFreehandHighlightStroke(
+        this.filteredPoints,
+        config.color,
+        config.thickness,
+        this.strokeId
+      );
 
-    sceneStore.addEntity(strokeEntity, true);
+      if (stroke) {
+        sceneStore.addEntity(stroke, true);
+        this.resetState();
+        this.emitLiveStroke(null);
+        return [stroke];
+      }
+    }
 
+    this.resetState();
     this.emitLiveStroke(null);
-    this.rawPoints = [];
-    this.filteredPoints = [];
-
-    return strokeEntity;
+    return [];
   }
 
   public cancel() {
-    this.isDrawing = false;
-    this.activeRulerEdge = 0;
-    this.activeSnappedLine = null;
+    this.resetState();
     this.emitLiveStroke(null);
+  }
+
+  private findPDFPageAt(worldPt: Point): { doc: PDFDocumentEntity; page: PDFPageInfo } | null {
+    for (const entity of sceneStore.getAllEntities()) {
+      if (entity.type !== 'pdf_document') continue;
+      const page = pdfTextRegistry.findPageAtWorldPoint(entity, worldPt);
+      if (page) {
+        return { doc: entity, page };
+      }
+    }
+    return null;
+  }
+
+  private seedFreehandPath(worldPt: Point, timestamp: number) {
+    const startPoint: InkStrokePoint = {
+      x: worldPt.x,
+      y: worldPt.y,
+      pressure: 0.5,
+      time: timestamp,
+    };
+    this.rawPoints = [startPoint];
+    this.filteredPoints = [startPoint];
+    this.jitterOut1 = { x: worldPt.x, y: worldPt.y };
+    this.jitterOut2 = { x: worldPt.x, y: worldPt.y };
+  }
+
+  private updatePDFTextTracking(worldPt: Point, cameraScale: number): boolean {
+    const doc = this.targetDoc;
+    const page = this.targetPage;
+    const glyphs = this.targetGlyphs;
+
+    if (!doc || !page || !glyphs || this.startGlyphIdx === null) {
+      return false;
+    }
+
+    const relX = worldPt.x - doc.x;
+    const relY = worldPt.y - (doc.y + page.pageOffsetY);
+    const nearestIdx = findNearestGlyph(relX, relY, glyphs);
+    if (nearestIdx === null) {
+      return false;
+    }
+
+    const fallbackThreshold = getTextFallbackWorldThreshold(cameraScale);
+    if (!isPointNearTextLine(relX, relY, glyphs[nearestIdx], fallbackThreshold)) {
+      return false;
+    }
+
+    this.currentGlyphIdx = nearestIdx;
+    this.activeMergedRects = computeMergedLineRects(glyphs, this.startGlyphIdx, nearestIdx);
+    return this.activeMergedRects.length > 0;
+  }
+
+  private switchToFreehand() {
+    this.mode = 'freehand';
+    this.targetDoc = null;
+    this.targetPage = null;
+    this.targetGlyphs = null;
+    this.startGlyphIdx = null;
+    this.currentGlyphIdx = null;
+    this.activeMergedRects = [];
+  }
+
+  private emitPDFTextPreview(color: string) {
+    const doc = this.targetDoc;
+    const page = this.targetPage;
+    if (!doc || !page || this.activeMergedRects.length === 0) return;
+
+    this.emitLiveStroke({
+      id: this.strokeId,
+      color,
+      width: getPDFTextHighlightLiveWidth(this.activeMergedRects),
+      points: [],
+      pathD: buildPDFTextHighlightPreviewPath(doc, page, this.activeMergedRects),
+    });
+  }
+
+  private emitFreehandPreview(color: string, thickness: number) {
+    const points = this.filteredPoints;
+    if (points.length === 0) return;
+
+    this.emitLiveStroke({
+      id: this.strokeId,
+      color,
+      width: thickness,
+      points,
+      pathD: penTool.generateSmoothPath(points),
+    });
+  }
+
+  private resetState() {
+    this.isDrawing = false;
+    this.mode = 'idle';
+    this.activeRulerEdge = 0;
     this.rawPoints = [];
     this.filteredPoints = [];
+    this.targetDoc = null;
+    this.targetPage = null;
+    this.targetGlyphs = null;
+    this.startGlyphIdx = null;
+    this.currentGlyphIdx = null;
+    this.activeMergedRects = [];
   }
 
   private applyJitterFilter(pt: InkStrokePoint): InkStrokePoint {
@@ -325,20 +427,6 @@ export class HighlighterToolEngine {
       pressure: 0.5,
       time: pt.time,
     };
-  }
-
-  private updateLiveStroke(thickness: number, color: string) {
-    const points = this.filteredPoints;
-    if (points.length === 0) return;
-
-    const pathD = penTool.generateSmoothPath(points);
-    this.emitLiveStroke({
-      id: this.strokeId,
-      color,
-      width: thickness,
-      points,
-      pathD,
-    });
   }
 }
 

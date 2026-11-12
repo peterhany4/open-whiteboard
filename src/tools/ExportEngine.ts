@@ -361,9 +361,13 @@ export class ExportEngine {
         ctx.lineWidth = stroke.width;
         ctx.lineCap = isHighlighter ? 'square' : 'round';
         ctx.lineJoin = isHighlighter ? 'bevel' : 'round';
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
 
         if (isHighlighter) {
           ctx.globalAlpha = bgMode === 'dark' ? 0.55 : 0.38;
+          // PdfCraft /BM /Multiply parity: keep underlying text pitch black in Light Mode
+          ctx.globalCompositeOperation = bgMode === 'dark' ? 'screen' : 'multiply';
           ctx.strokeStyle = stroke.color;
         } else if (stroke.effect === 'rainbow') {
           const dx = Math.max(30, stroke.bounds.maxX - stroke.bounds.minX);
@@ -422,6 +426,9 @@ export class ExportEngine {
             ctx.stroke();
           }
         }
+
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
         break;
       }
     }
@@ -470,7 +477,10 @@ export class ExportEngine {
           svgElements += `<path d="${outlineD}" fill="${color}" opacity="${opacity}" />\n`;
         } else {
           const pathD = penTool.generateSmoothPath(stroke.points);
-          svgElements += `<path d="${pathD}" fill="none" stroke="${color}" stroke-width="${stroke.width}" stroke-linecap="${isHighlighter ? 'square' : 'round'}" stroke-linejoin="${isHighlighter ? 'bevel' : 'round'}" opacity="${opacity}" />\n`;
+          const blendStyle = isHighlighter
+            ? ` style="mix-blend-mode: ${bgMode === 'dark' ? 'screen' : 'multiply'}"`
+            : '';
+          svgElements += `<path d="${pathD}" fill="none" stroke="${color}" stroke-width="${stroke.width}" stroke-linecap="${isHighlighter ? 'square' : 'round'}" stroke-linejoin="${isHighlighter ? 'bevel' : 'round'}" opacity="${opacity}"${blendStyle} />\n`;
         }
 
         if (stroke.arrowEnd) {

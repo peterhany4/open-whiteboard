@@ -954,27 +954,27 @@ Quality Gates & Execution Steps:
 ---
 
 ### Milestone 41: Rebuild Highlighter Engine (PdfCraft Parity & Text-Selection QuickBar Removal)
-- [ ] **41.1 Removal of Type 1 PDF Text-Selection QuickBar & Annotations (`src/components/canvas/PDFDocumentWidget.tsx`, `src/tools/EraserTool.ts`, `src/canvas/sceneGraph.ts`, `src/canvas/pdfHighlightCommands.ts`):**
+- [x] **41.1 Removal of Type 1 PDF Text-Selection QuickBar & Annotations (`src/components/canvas/PDFDocumentWidget.tsx`, `src/tools/EraserTool.ts`, `src/canvas/sceneGraph.ts`, `src/canvas/pdfHighlightCommands.ts`):**
   - Completely eliminate `#wb-pdf-text-toolbar`, `handleApplyHighlight`, 5-color highlight buttons, and `<svg className="wb-pdf-page-highlights">` from `PDFDocumentWidget.tsx`.
   - Ensure text selection with the `Select` tool is purely for reading and copying (`Ctrl+C` / native clipboard copy) without any floating toolbar popups or in-page highlight annotations.
   - Remove bespoke PDF highlight hit-testing and `removePDFHighlight` calls in `EraserTool.ts`.
   - Clean up / deprecate `docEntity.highlights` and legacy functions in `pdfHighlightCommands.ts`.
-- [ ] **41.2 PDF Text Spatial Registry Glyphs Registration (`src/canvas/pdfTextRegistry.ts`, `src/components/canvas/PDFDocumentWidget.tsx`):**
+- [x] **41.2 PDF Text Spatial Registry Glyphs Registration (`src/canvas/pdfTextRegistry.ts`, `src/components/canvas/PDFDocumentWidget.tsx`):**
   - Add `glyphsByDocPage` map and registration methods (`registerDocPageGlyphs`, `getDocPageGlyphs`) to `pdfTextRegistry.ts`.
   - In `PDFDocumentWidget.tsx`: register extracted layout glyphs with `pdfTextRegistry` during page text parsing.
-- [ ] **41.3 Core Dual-Mode Pen Highlighter Rebuild (`src/tools/HighlighterTool.ts`):**
+- [x] **41.3 Core Dual-Mode Pen Highlighter Rebuild (`src/tools/HighlighterTool.ts`):**
   - Rebuild `HighlighterToolEngine` with PdfCraft parity:
     - Mode A (Over PDF Text): Query page glyphs from `pdfTextRegistry`. Detect proximity via `findNearestGlyph(x, y)` (3.0x vertical penalty). Compute continuous line rectangles (`computeMergedLineRects`). In `onPointerUp`, create straight `InkStrokeEntity` objects per line (wrapped in an atomic undo group for multi-line drags).
     - Mode B (Over Canvas / Diagrams / Margins): Draw freehand chisel-tip highlighter strokes with Catmull-Rom Bezier smoothing and tremor filtering.
   - Support magnetic ruler edge snapping in freehand mode.
-- [ ] **41.4 Canvas Layering, Live Preview & Blend Mode Parity (`src/canvas/CanvasViewport.tsx`, `src/canvas/CanvasEntities.tsx`):**
+- [x] **41.4 Canvas Layering, Live Preview & Blend Mode Parity (`src/canvas/CanvasViewport.tsx`, `src/canvas/CanvasEntities.tsx`):**
   - Synchronize `#liveHighlighterOverlay` with `mixBlendMode: isDark ? 'screen' : 'multiply'`, `strokeLinecap="square"`, and `opacity: isDark ? 0.55 : 0.38`.
   - Ensure all committed highlighters render at `zIndex: 90` with identical multiply/screen composite.
-- [ ] **41.5 EraserTool, Spatial Document Anchoring & ExportEngine Parity (`src/tools/EraserTool.ts`, `src/components/canvas/SelectionOverlay.tsx`, `src/tools/ExportEngine.ts`):**
+- [x] **41.5 EraserTool, Spatial Document Anchoring & ExportEngine Parity (`src/tools/EraserTool.ts`, `src/components/canvas/SelectionOverlay.tsx`, `src/tools/ExportEngine.ts`):**
   - Verify standard Stroke and Point erasing on all highlighter strokes in `sceneStore`.
   - Verify spatial document anchoring: moving an unlocked PDF translates overlapping highlighter strokes in unison.
   - Verify standalone Vector SVG and High-Res PNG export parity via `ExportEngine.ts`.
-- [ ] **41.6 Automated Test Verification, Clean Production Build & Git Commit / Push:**
+- [x] **41.6 Automated Test Verification, Clean Production Build & Git Commit / Push:**
   - Author automated test suite `scratch/test_milestone41_highlighter_rebuild.js` covering:
     1. Total removal of Type 1 QuickBar elements and `docEntity.highlights`.
     2. Nearest-glyph search with 3.0x vertical penalty.
@@ -994,8 +994,8 @@ Quality Gates & Execution Steps:
 ## 4. Session Handoff & Resume Tracker
 > **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
 
-- **Last Completed Sub-Task:** `Milestone 40 Complete: Magnetic Alignment Guides & Object Snapping verified with 33/33 assertions and clean renderer/electron build.`
-- **Current Active Sub-Task:** `Milestone 41 Specification & Planning Complete. Ready for Agent Beta (OpenCode) implementation.`
+- **Last Completed Sub-Task:** `Milestone 41 Complete: Rebuilt dual-mode highlighter engine with PdfCraft text snapping, removed the PDF text-selection QuickBar, verified with 50/50 assertions and a clean renderer/electron build.`
+- **Current Active Sub-Task:** `Milestone 41 implementation, tests, build and git synchronization complete. Awaiting review.`
 - **Active Spec Kit Path:** `.specify/specs/041-highlighter-rebuild/tasks.md`
-- **Next Recommended Action for Gemini (agy):** *Await Agent Beta's implementation and review git diff, tests, and production build.*
-- **Next Recommended Action for OpenCode:** `Execute Milestone 41 following .specify/specs/041-highlighter-rebuild/tasks.md.`
+- **Next Recommended Action for Gemini (agy):** *Review Milestone 41 git diff, the 50-assertion test report, and the clean production build.*
+- **Next Recommended Action for OpenCode:** `Await the next milestone specification; Milestone 41 is complete.`

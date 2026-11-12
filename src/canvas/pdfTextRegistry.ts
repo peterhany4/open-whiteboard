@@ -11,6 +11,7 @@
 
 import type { Point } from './camera';
 import type { PDFDocumentEntity } from './sceneGraph';
+import type { PDFGlyphItem } from '../components/canvas/pdfTextLayout';
 
 export interface PDFTextLine {
   id: string;
@@ -33,12 +34,25 @@ export interface PDFPageInfo {
 export class PDFTextRegistry {
   private linesByDoc = new Map<string, PDFTextLine[]>();
   private pagesByDoc = new Map<string, Map<number, PDFPageInfo>>();
+  private glyphsByDocPage = new Map<string, PDFGlyphItem[]>();
+
+  private glyphKey(docId: string, pageNumber: number): string {
+    return `${docId}_${pageNumber}`;
+  }
 
   public registerDocPageLines(docId: string, pageNumber: number, lines: PDFTextLine[]) {
     const existing = this.linesByDoc.get(docId) || [];
     const filtered = existing.filter((l) => l.pageNumber !== pageNumber);
     filtered.push(...lines);
     this.linesByDoc.set(docId, filtered);
+  }
+
+  public registerDocPageGlyphs(docId: string, pageNumber: number, glyphs: PDFGlyphItem[]): void {
+    this.glyphsByDocPage.set(this.glyphKey(docId, pageNumber), glyphs);
+  }
+
+  public getDocPageGlyphs(docId: string, pageNumber: number): PDFGlyphItem[] | undefined {
+    return this.glyphsByDocPage.get(this.glyphKey(docId, pageNumber));
   }
 
   public registerDocPage(docId: string, pageNumber: number, pageOffsetY: number, width: number, height: number) {
@@ -85,6 +99,11 @@ export class PDFTextRegistry {
   public unregisterDoc(docId: string) {
     this.linesByDoc.delete(docId);
     this.pagesByDoc.delete(docId);
+    for (const key of this.glyphsByDocPage.keys()) {
+      if (key.startsWith(`${docId}_`)) {
+        this.glyphsByDocPage.delete(key);
+      }
+    }
   }
 
   public getDocLines(docId: string): PDFTextLine[] {

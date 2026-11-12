@@ -10,7 +10,6 @@
  */
 
 import React, { memo, useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type {
@@ -18,8 +17,6 @@ import type {
   InkStrokeEntity,
   ReactionEntity,
   PDFDocumentEntity,
-  PDFHighlightAnnotation,
-  PDFHighlightRect,
 } from '../../canvas/sceneGraph';
 import { computeEntityBounds } from '../../canvas/sceneGraph';
 import { sceneStore } from '../../store/sceneStore';
@@ -28,12 +25,6 @@ import { historyManager } from '../../canvas/history';
 import { useInkingStore } from '../../store/inkingStore';
 import { canvasStore } from '../../store/canvasStore';
 import { pdfTextRegistry, type PDFTextLine } from '../../canvas/pdfTextRegistry';
-import {
-  addPDFHighlight,
-  removePDFHighlight,
-  doesHighlightOverlapRects,
-} from '../../canvas/pdfHighlightCommands';
-import { useTheme } from '../../theme/ThemeProvider';
 import {
   DocumentPDFIcon,
   LockIcon,
@@ -75,8 +66,6 @@ export interface ActivePDFSelection {
   pageNumber: number;
   rects: MergedLineRect[];
   text: string;
-  screenX: number;
-  screenY: number;
 }
 
 interface PDFPageItemProps {
@@ -88,7 +77,6 @@ interface PDFPageItemProps {
   width: number;
   height: number;
   isSelectTool: boolean;
-  highlights?: PDFHighlightAnnotation[];
   activeSelection: ActivePDFSelection | null;
   onSelectionChange: (sel: ActivePDFSelection | null) => void;
 }
@@ -103,7 +91,6 @@ const PDFPageItem: React.FC<PDFPageItemProps> = memo(
     width,
     height,
     isSelectTool,
-    highlights,
     activeSelection,
     onSelectionChange,
   }) => {
@@ -169,6 +156,9 @@ const PDFPageItem: React.FC<PDFPageItemProps> = memo(
 
             const glyphs = extractPageGlyphs(textContent, viewport);
             glyphsRef.current = glyphs;
+
+            // Cache page glyphs for the Pen Highlighter's PdfCraft text-snap engine
+            pdfTextRegistry.registerDocPageGlyphs(docId, pageNumber, glyphs);
 
             // Register line bounding boxes in pdfTextRegistry for snap-to-text highlighting
             if (glyphs.length > 0) {
@@ -245,7 +235,7 @@ const PDFPageItem: React.FC<PDFPageItemProps> = memo(
       };
     }, [pdfDoc, pageNumber, width, docId, pageOffsetY]);
 
-    const updateSelectionState = (anchor: number, head: number, card: HTMLElement) => {
+    const updateSelectionState = (anchor: number, head: number) => {
       const glyphs = glyphsRef.current;
       if (!glyphs || glyphs.length === 0) return;
 
@@ -259,24 +249,10 @@ const PDFPageItem: React.FC<PDFPageItemProps> = memo(
         return;
       }
 
-      const cRect = card.getBoundingClientRect();
-      const scaleX = cRect.width / width;
-      const scaleY = cRect.height / height;
-
-      const lastRect = rects[rects.length - 1];
-      const screenLeft = cRect.left + (lastRect.x + lastRect.width / 2) * scaleX;
-      const lastRectTop = cRect.top + lastRect.y * scaleY;
-      const lastRectBottom = cRect.top + (lastRect.y + lastRect.height) * scaleY;
-
-      const screenX = Math.round(screenLeft);
-      const screenY = Math.round(lastRectTop > 60 ? lastRectTop - 46 : lastRectBottom + 10);
-
       onSelectionChange({
         pageNumber,
         rects,
         text,
-        screenX,
-        screenY,
       });
     };
 
@@ -328,18 +304,18 @@ const PDFPageItem: React.FC<PDFPageItemProps> = memo(
         anchorIdxRef.current = wStart;
         headIdxRef.current = wEnd;
         dragModeRef.current = 'word';
-        updateSelectionState(wStart, wEnd, card);
+        updateSelectionState(wStart, wEnd);
       } else if (clicks === 3) {
         const [lStart, lEnd] = getLineRangeAt(glyphs, nearestIdx);
         anchorIdxRef.current = lStart;
         headIdxRef.current = lEnd;
         dragModeRef.current = 'line';
-        updateSelectionState(lStart, lEnd, card);
+        updateSelectionState(lStart, lEnd);
       } else {
         anchorIdxRef.current = 0;
         headIdxRef.current = glyphs.length - 1;
         dragModeRef.current = 'page';
-        updateSelectionState(0, glyphs.length - 1, card);
+        updateSelectionState(0, glyphs.length - 1);
       }
     };
 
@@ -374,7 +350,7 @@ const PDFPageItem: React.FC<PDFPageItemProps> = memo(
         headIdxRef.current = curIdx >= anchor ? lEnd : lStart;
       }
 
-      updateSelectionState(anchorIdxRef.current, headIdxRef.current, card);
+      updateSelectionState(anchorIdxRef.current, headIdxRef.current);
     };
 
     const handlePointerUp = (e: React.PointerEvent) => {
@@ -437,53 +413,6 @@ const PDFPageItem: React.FC<PDFPageItemProps> = memo(
             height: `${height}px`,
           }}
         />
-
-        {/* Structured Page-Relative Highlight Annotations (Acrobat / Edge Standard) */}
-        <svg
-          className="wb-pdf-page-highlights"
-          viewBox={`0 0 ${width} ${height}`}
-          style={{
-            position: 'absolute',
-            inset: 0,
-            width: `${width}px`,
-            height: `${height}px`,
-            pointerEvents: 'none',
-            zIndex: 1,
-            mixBlendMode: 'multiply',
-          }}
-        >
-          {(highlights || [])
-            .filter((hl) => hl.pageNumber === pageNumber)
-            .map((hl) => (
-              <g key={hl.id} className="wb-pdf-highlight-item" data-highlight-id={hl.id}>
-                {hl.rects &&
-                  hl.rects.map((r, rIdx) => (
-                    <rect
-                      key={`${hl.id}_r_${rIdx}`}
-                      x={r.relX * width}
-                      y={r.relY * height}
-                      width={r.width * width}
-                      height={r.height * height}
-                      fill={hl.color}
-                      rx={2}
-                      ry={2}
-                      opacity={0.42}
-                    />
-                  ))}
-                {hl.freehandD && (
-                  <path
-                    d={hl.freehandD}
-                    stroke={hl.color}
-                    strokeWidth={hl.strokeWidth || 16}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    fill="none"
-                    opacity={0.42}
-                  />
-                )}
-              </g>
-            ))}
-        </svg>
 
         {/* Transparent Non-Interactive PDF.js Text Layer Overlay */}
         <div
@@ -566,7 +495,6 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
   const isSelected = checkIsSelected(docEntity.id);
   const { selectedTool } = useInkingStore();
   const isSelectTool = selectedTool === 'Select';
-  const { isDark } = useTheme();
 
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [totalPages, setTotalPages] = useState(docEntity.totalPages || 1);
@@ -576,7 +504,6 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
   const [isHeaderDragging, setIsHeaderDragging] = useState(false);
   const [activeSelection, setActiveSelection] = useState<ActivePDFSelection | null>(null);
 
-  const widgetContainerRef = useRef<HTMLDivElement>(null);
   const isLocked = Boolean(docEntity.isLocked);
 
   // Unregister text lines when PDF document widget is removed
@@ -585,45 +512,6 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
       pdfTextRegistry.unregisterDoc(docEntity.id);
     };
   }, [docEntity.id]);
-
-  // Synchronize Quick Bar screen position on camera transform / window resize
-  useEffect(() => {
-    if (!activeSelection) return;
-
-    const updateQuickBarScreen = () => {
-      const container = widgetContainerRef.current;
-      if (!container) return;
-      const card = container.querySelector<HTMLElement>(
-        `.wb-pdf-page-card[data-page-number="${activeSelection.pageNumber}"]`
-      );
-      if (!card) return;
-      const cRect = card.getBoundingClientRect();
-      const lastRect = activeSelection.rects[activeSelection.rects.length - 1];
-      if (!lastRect) return;
-
-      const pageWidth = docEntity.width;
-      const pageHeight = pageHeights[activeSelection.pageNumber] || Math.round(pageWidth * 1.414);
-      const scaleX = cRect.width / pageWidth;
-      const scaleY = cRect.height / pageHeight;
-
-      const screenLeft = cRect.left + (lastRect.x + lastRect.width / 2) * scaleX;
-      const lastRectTop = cRect.top + lastRect.y * scaleY;
-      const lastRectBottom = cRect.top + (lastRect.y + lastRect.height) * scaleY;
-
-      const screenX = Math.round(screenLeft);
-      const screenY = Math.round(lastRectTop > 60 ? lastRectTop - 46 : lastRectBottom + 10);
-
-      setActiveSelection((prev) => (prev ? { ...prev, screenX, screenY } : null));
-    };
-
-    window.addEventListener('resize', updateQuickBarScreen);
-    const unsubCanvas = canvasStore.subscribe(updateQuickBarScreen);
-
-    return () => {
-      window.removeEventListener('resize', updateQuickBarScreen);
-      unsubCanvas();
-    };
-  }, [activeSelection?.pageNumber, docEntity.width, pageHeights]);
 
   // Global Keyboard shortcuts: Escape (dismiss selection) and Ctrl+C (copy)
   useEffect(() => {
@@ -649,76 +537,6 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
       setActiveSelection(null);
     }
   }, [isSelectTool]);
-
-  const handleApplyHighlight = (color: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
-    if (!activeSelection || activeSelection.rects.length === 0) return;
-
-    const pageNum = activeSelection.pageNumber;
-    const pageWidth = docEntity.width;
-    const pageHeight = pageHeights[pageNum] || Math.round(pageWidth * 1.414);
-
-    const relRects: PDFHighlightRect[] = activeSelection.rects.map((r) => ({
-      relX: Math.max(0, Math.min(1, r.x / pageWidth)),
-      relY: Math.max(0, Math.min(1, r.y / pageHeight)),
-      width: Math.max(0.005, Math.min(1, r.width / pageWidth)),
-      height: Math.max(0.005, Math.min(1, r.height / pageHeight)),
-    }));
-
-    const currentDoc = (sceneStore.getEntity(docEntity.id) as PDFDocumentEntity | undefined) || docEntity;
-    const existingHighlights = currentDoc.highlights || [];
-    const isColorEqual = (c1: string, c2: string) => c1.trim().toLowerCase() === c2.trim().toLowerCase();
-
-    const pageHighlights = existingHighlights.filter((h) => h.pageNumber === pageNum);
-    const overlapping = pageHighlights.filter((h) => doesHighlightOverlapRects(h, relRects));
-    const sameColorOverlapping = overlapping.filter((h) => isColorEqual(h.color, color));
-
-    if (sameColorOverlapping.length > 0) {
-      // TOGGLE OFF: Undo / remove highlight
-      for (const h of sameColorOverlapping) {
-        removePDFHighlight(docEntity.id, h.id);
-      }
-    } else if (overlapping.length > 0) {
-      // REPLACE COLOR: remove old highlight and add new color
-      for (const oldH of overlapping) {
-        removePDFHighlight(docEntity.id, oldH.id);
-      }
-      const newHighlight: PDFHighlightAnnotation = {
-        id: `hl_pdf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        pageNumber: pageNum,
-        color,
-        rects: relRects,
-        text: activeSelection.text,
-        createdAt: Date.now(),
-      };
-      addPDFHighlight(docEntity.id, newHighlight);
-    } else {
-      // ADD NEW HIGHLIGHT
-      const newHighlight: PDFHighlightAnnotation = {
-        id: `hl_pdf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        pageNumber: pageNum,
-        color,
-        rects: relRects,
-        text: activeSelection.text,
-        createdAt: Date.now(),
-      };
-      addPDFHighlight(docEntity.id, newHighlight);
-    }
-
-    setActiveSelection(null);
-  };
-
-  const handleCopyText = (e?: React.MouseEvent) => {
-    if (e) {
-      e.stopPropagation();
-      e.preventDefault();
-    }
-    if (activeSelection?.text) {
-      navigator.clipboard.writeText(activeSelection.text);
-    }
-    setActiveSelection(null);
-  };
 
   // Header dragging refs
   const dragStartRef = useRef<{
@@ -1128,7 +946,6 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
 
   return (
     <div
-      ref={widgetContainerRef}
       id={`pdf-${docEntity.id}`}
       style={{
         position: 'absolute',
@@ -1333,148 +1150,11 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
               width={docEntity.width}
               height={pageHeights[pageNum] || Math.round(docEntity.width * 1.414)}
               isSelectTool={isSelectTool}
-              highlights={docEntity.highlights}
               activeSelection={activeSelection}
               onSelectionChange={setActiveSelection}
             />
           ))}
       </div>
-
-      {/* Floating Text Selection Quick Bar (PdfCraft Architecture) */}
-      {activeSelection && activeSelection.rects.length > 0 && createPortal(
-        <div
-          id="wb-pdf-text-toolbar"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            position: 'fixed',
-            left: `${activeSelection.screenX}px`,
-            top: `${activeSelection.screenY}px`,
-            transform: 'translateX(-50%)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '4px 8px',
-            borderRadius: '8px',
-            backgroundColor: isDark ? 'rgba(38, 38, 38, 0.95)' : 'rgba(255, 255, 255, 0.95)',
-            backdropFilter: 'blur(20px)',
-            WebkitBackdropFilter: 'blur(20px)',
-            border: isDark ? '1px solid rgba(255, 255, 255, 0.16)' : '1px solid rgba(0, 0, 0, 0.12)',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.22)',
-            zIndex: 1000,
-            userSelect: 'none',
-          }}
-        >
-          {/* 5 Quick Highlight Edge/Acrobat Pastel Color Pills */}
-          {(() => {
-            let activeColor: string | null = null;
-            if (activeSelection && activeSelection.rects.length > 0) {
-              const pageNum = activeSelection.pageNumber;
-              const pageWidth = docEntity.width;
-              const pageHeight = pageHeights[pageNum] || Math.round(pageWidth * 1.414);
-              const relRects: PDFHighlightRect[] = activeSelection.rects.map((r) => ({
-                relX: Math.max(0, Math.min(1, r.x / pageWidth)),
-                relY: Math.max(0, Math.min(1, r.y / pageHeight)),
-                width: Math.max(0.005, Math.min(1, r.width / pageWidth)),
-                height: Math.max(0.005, Math.min(1, r.height / pageHeight)),
-              }));
-              const currentDoc = (sceneStore.getEntity(docEntity.id) as PDFDocumentEntity | undefined) || docEntity;
-              const highlights = currentDoc.highlights || [];
-              const matchingHl = highlights.find(
-                (h) => h.pageNumber === pageNum && doesHighlightOverlapRects(h, relRects)
-              );
-              if (matchingHl) {
-                activeColor = matchingHl.color.toLowerCase();
-              }
-            }
-
-            return [
-              { name: 'Yellow', color: '#FFE843' },
-              { name: 'Mint Green', color: '#95F09B' },
-              { name: 'Sky Cyan', color: '#7AE3FF' },
-              { name: 'Pastel Pink', color: '#FF9EC6' },
-              { name: 'Lavender Purple', color: '#D4B8FF' },
-            ].map((preset) => {
-              const isActive = activeColor === preset.color.toLowerCase();
-              return (
-                <button
-                  key={preset.name}
-                  title={isActive ? `Remove ${preset.name} highlight` : `Highlight ${preset.name}`}
-                  onClick={(e) => handleApplyHighlight(preset.color, e)}
-                  style={{
-                    position: 'relative',
-                    width: '20px',
-                    height: '20px',
-                    borderRadius: '50%',
-                    backgroundColor: preset.color,
-                    border: isActive
-                      ? '2px solid var(--themePrimary, #0078D4)'
-                      : isDark
-                      ? '1px solid rgba(255, 255, 255, 0.24)'
-                      : '1px solid rgba(0, 0, 0, 0.12)',
-                    boxShadow: isActive
-                      ? '0 0 0 1px #0078D4, 0 2px 5px rgba(0,0,0,0.25)'
-                      : '0 1px 3px rgba(0,0,0,0.15)',
-                    cursor: 'pointer',
-                    padding: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    transition: 'transform 0.1s ease',
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.15)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1.0)')}
-                >
-                  {isActive && (
-                    <svg width="10" height="10" viewBox="0 0 16 16" fill="#1F1F1F">
-                      <path
-                        d="M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0z"
-                        stroke="#1F1F1F"
-                        strokeWidth="1.2"
-                      />
-                    </svg>
-                  )}
-                </button>
-              );
-            });
-          })()}
-
-          {/* Vertical Divider */}
-          <div
-            style={{
-              width: '1px',
-              height: '18px',
-              backgroundColor: isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(0, 0, 0, 0.12)',
-              margin: '0 2px',
-            }}
-          />
-
-          {/* Copy Text Button */}
-          <button
-            onClick={handleCopyText}
-            title="Copy Text (Ctrl+C)"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              padding: '2px 8px',
-              borderRadius: '4px',
-              border: 'none',
-              backgroundColor: 'transparent',
-              color: isDark ? '#FFFFFF' : '#242424',
-              cursor: 'pointer',
-              fontSize: '12px',
-              fontWeight: 500,
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-              <path d="M4 2a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H4zm0 1h6a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm8 2v7a2 2 0 0 1-2 2H6v-1h4a1 1 0 0 0 1-1V5h1z" />
-            </svg>
-            Copy
-          </button>
-        </div>,
-        document.body
-      )}
     </div>
   );
 });
