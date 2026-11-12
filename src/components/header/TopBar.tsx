@@ -23,7 +23,7 @@ import { inkingStore, useInkingStore } from '../../store/inkingStore';
 import { WindowControls } from '../electron/WindowControls';
 
 export const TopBar: React.FC = () => {
-  const { boardTitle, canUndo, canRedo, isSettingsOpen, gridPattern, isEnhanceInkedShapesEnabled } = useCanvasStore();
+  const { boardTitle, canUndo, canRedo, isSettingsOpen, gridPattern, isEnhanceInkedShapesEnabled, isObjectSnappingEnabled } = useCanvasStore();
   const { isSaving } = useBoardStore();
   const inking = useInkingStore();
   const { mode, toggleTheme } = useTheme();
@@ -748,6 +748,67 @@ export const TopBar: React.FC = () => {
                 </div>
                 <span style={{ fontSize: '11px', color: 'var(--colorNeutralForeground3)', lineHeight: '1.3' }}>
                   Automatically convert hand-drawn circles, squares, and lines into clean shapes
+                </span>
+              </div>
+
+              <div style={{ height: '1px', backgroundColor: 'var(--colorNeutralStroke1)' }} />
+
+              {/* Snap and Align Objects Toggle (Milestone 40) */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path
+                        d="M4 3v14M16 3v14M7 6h6M7 10h6M7 14h6"
+                        stroke="var(--themePrimary)"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--colorNeutralForeground1)' }}>
+                      Snap and align objects
+                    </span>
+                  </div>
+                  {/* Fluent Toggle Switch */}
+                  <button
+                    role="switch"
+                    title="Toggle Snap and Align Objects"
+                    aria-label="Snap and align objects"
+                    aria-checked={isObjectSnappingEnabled}
+                    onClick={() => canvasStore.toggleObjectSnapping()}
+                    style={{
+                      width: '38px',
+                      height: '20px',
+                      borderRadius: '10px',
+                      backgroundColor: isObjectSnappingEnabled
+                        ? 'var(--themePrimary)'
+                        : 'var(--colorNeutralStroke1)',
+                      border: 'none',
+                      position: 'relative',
+                      cursor: 'pointer',
+                      padding: 0,
+                      transition: 'background-color 0.2s cubic-bezier(0.1, 0.9, 0.2, 1)',
+                      outline: 'none',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: '14px',
+                        height: '14px',
+                        borderRadius: '50%',
+                        backgroundColor: '#FFFFFF',
+                        position: 'absolute',
+                        top: '3px',
+                        left: isObjectSnappingEnabled ? '21px' : '3px',
+                        transition: 'left 0.2s cubic-bezier(0.1, 0.9, 0.2, 1)',
+                        boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
+                      }}
+                    />
+                  </button>
+                </div>
+                <span style={{ fontSize: '11px', color: 'var(--colorNeutralForeground3)', lineHeight: '1.3' }}>
+                  Magnet objects to edges and centers with guides. Hold Alt while dragging to bypass snapping.
                 </span>
               </div>
 

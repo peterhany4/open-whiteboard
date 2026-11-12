@@ -18,6 +18,7 @@ import { selectTool, findTopEntityAtPoint } from '../tools/SelectTool';
 import type { LiveMarqueeState } from '../tools/SelectTool';
 import { RulerWidget } from '../components/canvas/RulerWidget';
 import { SelectionOverlay } from '../components/canvas/SelectionOverlay';
+import { AlignmentGuidesOverlay } from '../components/canvas/AlignmentGuidesOverlay';
 import { toTransformStyle, screenToWorld } from './camera';
 import type { Point } from './camera';
 import type { CanvasEntity, PDFDocumentEntity } from './sceneGraph';
@@ -1289,6 +1290,9 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
 
           {/* Open Whiteboard Interactive Ruler Overlay */}
           <RulerWidget />
+
+          {/* Magnetic Alignment Guide Lines (Milestone 40) */}
+          <AlignmentGuidesOverlay />
 
           {/* Fluent Selection Bounding Box & Handles */}
           <SelectionOverlay />

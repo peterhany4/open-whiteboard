@@ -16,7 +16,10 @@ import { historyManager } from '../../canvas/history';
 import type { CanvasEntity, InkStrokeEntity, NoteEntity, NoteGridEntity, TextEntity, ShapeEntity, ReactionEntity, ImageEntity, PDFDocumentEntity, AABB } from '../../canvas/sceneGraph';
 import { screenToWorld } from '../../canvas/camera';
 import { findTopEntityAtPoint } from '../../tools/SelectTool';
-import { useCanvasStore } from '../../store/canvasStore';
+import { computeObjectAlignment } from '../../tools/AlignmentEngine';
+import type { AlignmentResult } from '../../tools/AlignmentEngine';
+import { alignmentStore } from '../../store/alignmentStore';
+import { useCanvasStore, canvasStore } from '../../store/canvasStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import { lassoTool } from '../../tools/LassoTool';
 import type { LiveLassoState } from '../../tools/LassoTool';
@@ -83,6 +86,8 @@ export const SelectionOverlay: React.FC = () => {
   const activeResizeHandleRef = useRef<ResizeHandle | null>(null);
   const isRotatingRef = useRef(false);
   const dragInitialRef = useRef<DragInitialState | null>(null);
+  const dragCandidatesRef = useRef<CanvasEntity[]>([]);
+  const previousAlignmentRef = useRef<AlignmentResult | null>(null);
 
   // 1. Translation: Move Selected Entities & Topmost Layer Hit-Testing
   const handleBodyPointerDown = useCallback(
@@ -90,6 +95,10 @@ export const SelectionOverlay: React.FC = () => {
       if (e.button !== 0 || !selectionBounds) return;
       e.stopPropagation();
       e.preventDefault();
+
+      alignmentStore.clear();
+      previousAlignmentRef.current = null;
+      dragCandidatesRef.current = [];
 
       const clickWorld = screenToWorld({ x: e.clientX, y: e.clientY }, camera);
       const topEntity = findTopEntityAtPoint(clickWorld, 6);
@@ -111,6 +120,9 @@ export const SelectionOverlay: React.FC = () => {
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
           isDraggingBodyRef.current = true;
           hasDraggedBodyRef.current = false;
+          dragCandidatesRef.current = sceneStore
+            .getAllEntities()
+            .filter((ent) => ent.id !== topEntity.id);
           dragInitialRef.current = {
             startX: e.clientX,
             startY: e.clientY,
@@ -132,7 +144,6 @@ export const SelectionOverlay: React.FC = () => {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       isDraggingBodyRef.current = true;
       hasDraggedBodyRef.current = false;
-
 
       const allScene = sceneStore.getAllEntities();
       const entitiesToMove: CanvasEntity[] = [...currentEntities];
@@ -170,6 +181,7 @@ export const SelectionOverlay: React.FC = () => {
         entities: JSON.parse(JSON.stringify(entitiesToMove)),
         initialBounds: { ...selectionBounds },
       };
+      dragCandidatesRef.current = allScene.filter((sceneEntity) => !selectedIds.has(sceneEntity.id));
     },
     [selectionBounds, camera]
   );
@@ -183,6 +195,9 @@ export const SelectionOverlay: React.FC = () => {
 
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       activeResizeHandleRef.current = handle;
+      dragCandidatesRef.current = [];
+      previousAlignmentRef.current = null;
+      alignmentStore.clear();
 
       const currentEntities = selectionStore.getSelectedEntities();
       dragInitialRef.current = {
@@ -204,6 +219,9 @@ export const SelectionOverlay: React.FC = () => {
 
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       isRotatingRef.current = true;
+      dragCandidatesRef.current = [];
+      previousAlignmentRef.current = null;
+      alignmentStore.clear();
 
       const currentEntities = selectionStore.getSelectedEntities();
       dragInitialRef.current = {
@@ -233,8 +251,33 @@ export const SelectionOverlay: React.FC = () => {
         }
         if (!hasDraggedBodyRef.current) return;
 
-        const dx = (e.clientX - initial.startX) / camera.scale;
-        const dy = (e.clientY - initial.startY) / camera.scale;
+        const rawDx = (e.clientX - initial.startX) / camera.scale;
+        const rawDy = (e.clientY - initial.startY) / camera.scale;
+
+        let dx = rawDx;
+        let dy = rawDy;
+
+        const isSnappingActive =
+          canvasStore.getState().isObjectSnappingEnabled && !e.altKey;
+
+        if (isSnappingActive && dragCandidatesRef.current.length > 0) {
+          const alignment = computeObjectAlignment({
+            selectionBounds: initial.initialBounds,
+            unconstrainedDx: rawDx,
+            unconstrainedDy: rawDy,
+            candidateEntities: dragCandidatesRef.current,
+            scale: camera.scale,
+            options: { previousResult: previousAlignmentRef.current },
+          });
+
+          dx = alignment.dxAdjusted;
+          dy = alignment.dyAdjusted;
+          previousAlignmentRef.current = alignment;
+          alignmentStore.setGuides(alignment.guideLines, alignment.spacingGuides);
+        } else {
+          previousAlignmentRef.current = null;
+          alignmentStore.clear();
+        }
 
         for (const orig of initial.entities) {
           if (orig.isLocked) continue;
@@ -455,6 +498,9 @@ export const SelectionOverlay: React.FC = () => {
         hasDraggedBodyRef.current = false;
         activeResizeHandleRef.current = null;
         isRotatingRef.current = false;
+        dragCandidatesRef.current = [];
+        previousAlignmentRef.current = null;
+        alignmentStore.clear();
 
         if (initial && (didDrag || !wasDraggingBody)) {
           const beforeSnapshot = initial.entities;

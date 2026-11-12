@@ -169,6 +169,7 @@ Quality Gates & Execution Steps:
 | **Inking End-Stroke Parity, 5 Unified Pen Slots & Color Picker** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `blueboard/chunks/40049.*.js`, `45330.*.js`, `53113.*.js`, `8854.*.js` | Modules 357044, 900158, 786285, 4101, 12248, 578889, 434554 | Module 357044 exact run rendering loop `(i === e.length - 1 || isNaN(e[i].outgoingTangent1.x)) && (renderBitangentRun(nodes, s, i), s = i + 1)`, elimination of end-stroke truncation bug, 5 unified standard pen slots (Pen1..Pen5) with default swatches, custom Color Picker integration with hex/RGB support in PenPopover |
 | **Circle Arc Sweep Orientation & Full Hemispherical Cap Parity** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `blueboard/chunks/45330.*.js` | Modules 357044, 247778 | Module 247778 exact circularArc definition `A rx,ry 0 ${a ? 1 : 0} ${h ? 0 : 1} o,n` with `h = !0` evaluating to sweep flag 0, elimination of inverted half-cut circle caps, full convex bullet dome caps on start and end |
 | **Dynamic Per-Stroke Rainbow & Galaxy Inking** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `BoardEditorComponent-84781932.*.js`, `8854.*.js`, `40049.*.js` | Modules 917068, 133066, 40049, 65345, 30962 | Module 917068 `ensurePattern` per-stroke anchoring `patternTransform: translate(beginPoint.x, beginPoint.y) scale(0.5, 0.5)`, deterministic phase offset $\phi$, compact 100px diagonal vector at 45°, complete elimination of location/camera-zoom color locking, translation and SVG export parity |
+| **Magnetic Alignment Guides & Object Snapping (Smart Guides)** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `blueboard/chunks/BoardEditorComponent-852bcd1f.*.js`, `BoardEditorComponent-3257753e.*.js`, `44315.*.js` | Lines 200–213, Lines 6 & 16 | Modules 852bcd1f (functions T, L, B, O, H, K, R), 3257753e, 422723, 386294. SimpleAlignment (edges and centers), PositionAlignment (gap spacing), dxAdjusted/dyAdjusted, screen-invariant threshold $\tau = 8/\text{scale}$, break-away threshold $14/\text{scale}$, Alt key bypass, SVG guide lines, EnableAlignmentSnapping ECS flag |
 
 
 ---
@@ -902,11 +903,60 @@ Quality Gates & Execution Steps:
 
 ---
 
+### Milestone 40: Magnetic Alignment Guides & Object Snapping (Smart Guides)
+- [x] **40.1 REA Magnetic Alignment & Snap Calculation Engine (`src/tools/AlignmentEngine.ts`):**
+  - Implement entity bounding box and alignment axis extraction utilities covering all canvas entities (notes, text, shapes, reactions, images, PDF documents, strokes).
+  - Implement Simple Alignment (`computeSimpleAlignment` matching Module 852bcd1f Function `T`):
+    - Vertical axes ($X$): `left`, `centerX = (left + right) / 2`, `right`.
+    - Horizontal axes ($Y$): `top`, `centerY = (top + bottom) / 2`, `bottom`.
+    - Screen-invariant magnetic snap threshold $\tau_{\text{world}} = 8 / \text{camera.scale}$.
+    - Support edge-to-edge abutting alignment (right-to-left flush, bottom-to-top flush).
+    - Compute adjusted deltas `dxAdjusted, dyAdjusted`.
+  - Implement Guide Line Construction & Collinear Merging (Module 852bcd1f Function `O`):
+    - Generate `AlignmentGuideLine` instances spanning between the dragged object and all aligned stationary targets.
+    - Merge collinear guide lines along the same axis into unified segments.
+  - Implement break-away threshold ($\approx 14 / \text{scale}$) and freeform bypass modifier (`Alt` key).
+  - Implement Equal Spacing / Gap Alignment (Module 852bcd1f Function `L`) detecting matching intervals between adjacent items.
+- [x] **40.2 Interactive Drag Snapping & Spatial Translation Integration (`src/components/canvas/SelectionOverlay.tsx`):**
+  - In `handleBodyPointerDown`: initialize drag session; query candidate entities from `sceneStore` excluding all currently selected objects.
+  - In `handlePointerMove`:
+    - When `isDraggingBodyRef.current`: if `canvasStore.isObjectSnappingEnabled && !e.altKey`, invoke `AlignmentEngine.computeObjectAlignment(...)`.
+    - Apply `dxAdjusted, dyAdjusted` to translate all selected entities in `sceneStore`.
+    - Update active guide lines state.
+  - In `handlePointerUp`: clear active guide lines and commit atomic movement to `historyManager`.
+- [x] **40.3 Visual Alignment Guide Lines SVG Overlay (`src/components/canvas/AlignmentGuidesOverlay.tsx`):**
+  - Create dedicated SVG overlay rendering active alignment guide lines in canvas world space.
+  - Style lines with Fluent Blue `#0078D4` / `#2899F5`, width $1.5 / \text{scale}$, dash array `4 4 / scale`, and subtle terminal tick marks.
+  - Mount inside `CanvasViewport.tsx` above canvas entities and below HUD controls.
+  - Return `null` when no guide lines are active with zero render overhead.
+- [x] **40.4 Equal Spacing / Gap Snapping & Settings Toggle (`src/store/canvasStore.ts`, `src/components/header/TopBar.tsx`):**
+  - Add `isObjectSnappingEnabled` state to `canvasStore.ts` with `localStorage` persistence (key `wb_object_snapping_enabled`, default `true`).
+  - Add actions `toggleObjectSnapping()` and `setObjectSnapping(boolean)`.
+  - Add "Snap and align objects" toggle row in TopBar Settings popover with snap icon.
+- [x] **40.5 Automated Test Verification, Clean Production Build & Git Commit / Push:**
+  - Author automated test suite `scratch/test_milestone40_object_alignment.js` verifying (33 assertions):
+    1. Bounds and six-axis extraction for every entity type.
+    2. Horizontal edge & center alignment.
+    3. Vertical edge & center alignment.
+    4. Abutting edge-to-edge alignment.
+    5. Multi-object selection bounds snapping and centre-to-edge exclusion.
+    6. Zoom invariance (constant 8px screen threshold across 0.2x, 1.0x, 3.0x).
+    7. Break-away threshold when dragging past snap limit.
+    8. Alt key bypass suppression.
+    9. Collinear guide line merging.
+    10. Equal gap detection.
+    11. Production wiring across the drag overlay, SVG overlay, stores, and settings toggle.
+  - Run test suite with Node.js and verify 100% assertions pass.
+  - Run `npm run build` and verify 0 TypeScript/lint errors across renderer and electron targets.
+  - Update `Plan.md` and commit/push all changes to GitHub.
+
+---
+
 ## 4. Session Handoff & Resume Tracker
 > **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
 
-- **Last Completed Sub-Task:** `Milestone 39 Reviewed & Approved: Dynamic Per-Stroke Rainbow & Galaxy Inking verified with 28/28 assertions and clean build.`
-- **Current Active Sub-Task:** `Milestone 39 Formally Signed Off. Multi-Agent Protocol upgraded to 3-Phase Lifecycle (Architecture -> Implementation -> Review & Sign-Off).`
-- **Active Spec Kit Path:** `N/A (Ready for Milestone 40 specification)`
-- **Next Recommended Action for Gemini (agy):** `"Read Plan.md and constitution.md. Let's plan Milestone 40: [Feature Name]"`
-- **Next Recommended Action for OpenCode:** *Awaiting Milestone 40 Handoff Brief from Gemini*
+- **Last Completed Sub-Task:** `Milestone 40 Complete: Magnetic Alignment Guides & Object Snapping verified with 33/33 assertions and clean renderer/electron build.`
+- **Current Active Sub-Task:** `Milestone 40 shipped. Awaiting next milestone specification.`
+- **Active Spec Kit Path:** `.specify/specs/040-object-alignment-snapping/tasks.md`
+- **Next Recommended Action for Gemini (agy):** *Review Milestone 40 implementation and plan the next milestone.*
+- **Next Recommended Action for OpenCode:** `Await next milestone specification or user-directed follow-up work.`

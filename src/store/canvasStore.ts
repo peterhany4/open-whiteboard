@@ -54,6 +54,9 @@ export interface CanvasState {
   // Inking & AI settings
   isEnhanceInkedShapesEnabled: boolean;
 
+  // Object snapping & magnetic alignment (Module 44315 EnableAlignmentSnapping)
+  isObjectSnappingEnabled: boolean;
+
   // History state
   canUndo: boolean;
   canRedo: boolean;
@@ -63,11 +66,22 @@ export interface CanvasState {
 const ZOOM_STEP = 1.25;
 const GRID_STORAGE_KEY = 'whiteboard:gridPattern';
 const ENHANCE_SHAPES_STORAGE_KEY = 'wb-enhance-inked-shapes';
+const OBJECT_SNAPPING_STORAGE_KEY = 'wb_object_snapping_enabled';
 
 function getInitialEnhanceShapes(): boolean {
   if (typeof window === 'undefined') return true;
   const saved = localStorage.getItem(ENHANCE_SHAPES_STORAGE_KEY);
   return saved !== null ? saved === 'true' : true;
+}
+
+function getInitialObjectSnapping(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const saved = localStorage.getItem(OBJECT_SNAPPING_STORAGE_KEY);
+    return saved !== null ? saved === 'true' : true;
+  } catch {
+    return true;
+  }
 }
 
 function getInitialGridPattern(): GridPatternType {
@@ -99,6 +113,7 @@ const initialCanvasState: CanvasState = {
   activeCreateCategory: 'Content',
   isSettingsOpen: false,
   isEnhanceInkedShapesEnabled: getInitialEnhanceShapes(),
+  isObjectSnappingEnabled: getInitialObjectSnapping(),
   canUndo: false,
   canRedo: false,
   undoStackLength: 0,
@@ -347,6 +362,23 @@ export const canvasStore = {
   toggleEnhanceInkedShapes: () => {
     const nextVal = !currentCanvasState.isEnhanceInkedShapesEnabled;
     canvasStore.setEnhanceInkedShapes(nextVal);
+  },
+
+  // Object snapping & magnetic alignment (Module 44315 EnableAlignmentSnapping)
+  setObjectSnapping: (enabled: boolean) => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(OBJECT_SNAPPING_STORAGE_KEY, String(enabled));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    currentCanvasState = { ...currentCanvasState, isObjectSnappingEnabled: enabled };
+    emitCanvasChange();
+  },
+
+  toggleObjectSnapping: () => {
+    canvasStore.setObjectSnapping(!currentCanvasState.isObjectSnappingEnabled);
   },
 };
 
