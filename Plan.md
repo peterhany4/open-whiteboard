@@ -1009,14 +1009,19 @@ Quality Gates & Execution Steps:
   - Author `scratch/test_milestone42_persistence_clipboard.js` and audit with `test-guard`.
   - Run `node scratch/test_milestone42_persistence_clipboard.js` and `node scratch/test_milestone38_copy_paste_altx.js` (100% pass).
   - Run `npm run build` with 0 errors, update `Plan.md`, and commit/push.
+- [x] **42.5 Regression Fix — Prevent Deleted/Stale Canvas State Overwriting Reopened Boards (`src/store/boardStore.ts`):**
+  - Track `loadedBoardId` in `BoardStore` and refuse to snapshot/flush (`captureSnapshot()`, `beforeunload`) unless `loadedBoardId === activeBoardId`.
+  - In `deleteBoard()`, when `wasActive || loadedBoardId === id`, clear `loadedBoardId = null`, reset canvas stores inside `runTransition()`, and set `activeBoardId: null` in gallery view instead of reassigning `activeBoardId` to `remaining[0].id`.
+  - In `openBoard()`, `createNewBoard()`, and `importBoard()`, only call `flushSave()` when `currentView === 'board'` (otherwise await `saveQueue`).
+  - Add regression test in `scratch/verify_m42_persistence_clipboard.ts` (save `b0` → create `b1`, `b2` → gallery → delete `b2`, `b1` → open `b0` → verify `b0` untouched).
 
 ---
 
 ## 4. Session Handoff & Resume Tracker
 > **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
 
-- **Last Completed Sub-Task:** `Milestone 42 Complete: Electron atomic disk board persistence + clipboard IPC, durable multi-backend BoardStorage reconciliation with tombstones, race-free BoardStore save queue/transitions, 2000ms thumbnail-image timeout, and system-clipboard-first universal paste with in-memory invalidation; 22/22 Milestone 42 assertions pass, Milestone 38 suite still 11/11, npm run build clean.`
+- **Last Completed Sub-Task:** `Milestone 42 Phase 5 Complete: loadedBoardId tracking guards captureSnapshot/beforeunload, deleteBoard clears stale canvas and no longer points activeBoardId at remaining[0] in gallery, and openBoard/createNewBoard/importBoard flush only while in board view; regression test proves b0 survives deleting b1/b2 in every backend. 27/27 Milestone 42 assertions pass, Milestone 38 suite 11/11, npm run build clean.`
 - **Current Active Sub-Task:** `Milestone 42 Complete (Awaiting Gemini review and release verification).`
 - **Active Spec Kit Path:** `.specify/specs/042-board-persistence-clipboard-fix/tasks.md`
-- **Next Recommended Action for Gemini (agy):** *Review Agent Beta's Milestone 42 commit diff, test report, and production build.*
+- **Next Recommended Action for Gemini (agy):** *Review Agent Beta's Phase 5 fix commit, regression test output, and production build.*
 - **Next Recommended Action for OpenCode:** `Await Milestone 43 planning or address review feedback for Milestone 42.`

@@ -17,6 +17,7 @@ import { BoardStorage, boardStore } from '../src/store/boardStore';
 import type { BoardRecord } from '../src/store/boardStore';
 import { sceneStore } from '../src/store/sceneStore';
 import { selectionStore } from '../src/store/selectionStore';
+import { canvasStore } from '../src/store/canvasStore';
 import { ExportEngine } from '../src/tools/ExportEngine';
 import {
   copySelectedToClipboard,
@@ -395,6 +396,59 @@ async function copyStrokeThenClearScene(): Promise<void> {
   selectionStore.clearSelection();
 }
 
+function makeNoteEntity(id: string, text: string): NoteEntity {
+  return {
+    id,
+    type: 'note',
+    x: 40,
+    y: 40,
+    width: 160,
+    height: 120,
+    text,
+    color: '#FFF1A8',
+    zIndex: 10,
+    bounds: { minX: 40, minY: 40, maxX: 200, maxY: 160 },
+    createdAt: 1,
+    updatedAt: 1,
+  };
+}
+
+function boardNoteTexts(record: BoardRecord | null | undefined): string[] {
+  const entities = record?.canvasData?.entities ?? [];
+  return entities
+    .filter((entity): entity is NoteEntity => entity.type === 'note')
+    .map((entity) => entity.text);
+}
+
+function sceneNoteTexts(): string[] {
+  return sceneStore
+    .getAllEntities()
+    .filter((entity): entity is NoteEntity => entity.type === 'note')
+    .map((entity) => entity.text);
+}
+
+async function assertBoardPersistedEverywhere(
+  boardId: string,
+  expectedTitle: string,
+  expectedNotes: string[]
+): Promise<void> {
+  const localRecord = JSON.parse(
+    localStorageMock.getItem(`whiteboard:board:${boardId}`) || 'null'
+  );
+  // The boardStore singleton predates the test DOM mocks, so read through a
+  // fresh BoardStorage to exercise the IndexedDB backend too.
+  const idbRecord = await new BoardStorage().getBoard(boardId);
+
+  assert.equal(electronBoards.get(boardId)?.title, expectedTitle);
+  assert.deepEqual(boardNoteTexts(electronBoards.get(boardId)), expectedNotes);
+  assert.equal(idbRecord?.title, expectedTitle);
+  assert.deepEqual(boardNoteTexts(idbRecord), expectedNotes);
+  assert.equal(fakeDbData.get(boardId)?.title, expectedTitle);
+  assert.deepEqual(boardNoteTexts(fakeDbData.get(boardId)), expectedNotes);
+  assert.equal(localRecord?.title, expectedTitle);
+  assert.deepEqual(boardNoteTexts(localRecord), expectedNotes);
+}
+
 // ================= Suite =================
 
 async function runAllTests(): Promise<void> {
@@ -734,6 +788,69 @@ async function runAllTests(): Promise<void> {
 
   electronWriteShouldFail = false;
   navigatorWriteShouldFail = false;
+
+  // -------------------------------------------------------------------------
+  console.log('\n9. Regression: deleted board state must not overwrite reopened boards');
+  // -------------------------------------------------------------------------
+  const boardZero = await boardStore.createNewBoard('Original Board 0');
+  sceneStore.addEntity(makeNoteEntity('regression_b0_note', 'Original Board 0'), false);
+  await boardStore.flushSave();
+
+  const newBoardOne = await boardStore.createNewBoard('New 1');
+  sceneStore.addEntity(makeNoteEntity('regression_b1_note', 'Contents of board 1'), false);
+  await boardStore.flushSave();
+
+  const newBoardTwo = await boardStore.createNewBoard('New 2');
+  sceneStore.addEntity(makeNoteEntity('regression_b2_note', 'Contents of board 2'), false);
+  await boardStore.flushSave();
+
+  await boardStore.navigateTo('gallery');
+  await boardStore.deleteBoard(newBoardTwo);
+  await boardStore.deleteBoard(newBoardOne);
+
+  await checkAsync('gallery deletion clears the stale canvas and active board', async () => {
+    assert.equal(boardStore.getState().activeBoardId, null);
+    assert.deepEqual(sceneNoteTexts(), []);
+    assert.deepEqual(boardNoteTexts(electronBoards.get(boardZero)), ['Original Board 0']);
+  });
+
+  await boardStore.openBoard(boardZero);
+
+  await checkAsync('reopened board keeps its title and entities in sceneStore', () => {
+    assert.equal(canvasStore.getState().boardTitle, 'Original Board 0');
+    const texts = sceneNoteTexts();
+    assert.ok(texts.includes('Original Board 0'));
+    assert.ok(!texts.some((text) => text.startsWith('Contents of board')));
+  });
+
+  await checkAsync('reopened board is unchanged on every backend', async () => {
+    await assertBoardPersistedEverywhere(boardZero, 'Original Board 0', ['Original Board 0']);
+  });
+
+  // Deleting the newer boards then creating a new one must not flush stale
+  // gallery canvas state into the previously opened board.
+  const newBoardOneB = await boardStore.createNewBoard('New 1b');
+  sceneStore.addEntity(makeNoteEntity('regression_b1b_note', 'Contents of board 1b'), false);
+  await boardStore.flushSave();
+
+  const newBoardTwoB = await boardStore.createNewBoard('New 2b');
+  sceneStore.addEntity(makeNoteEntity('regression_b2b_note', 'Contents of board 2b'), false);
+  await boardStore.flushSave();
+
+  await boardStore.navigateTo('gallery');
+  await boardStore.deleteBoard(newBoardTwoB);
+  await boardStore.deleteBoard(newBoardOneB);
+  const boardThree = await boardStore.createNewBoard('New 3');
+
+  await checkAsync('creating a board after gallery deletions loads a blank canvas', () => {
+    assert.equal(boardStore.getState().activeBoardId, boardThree);
+    assert.equal(canvasStore.getState().boardTitle, 'New 3');
+    assert.deepEqual(sceneNoteTexts(), []);
+  });
+
+  await checkAsync('createNewBoard leaves the previous board untouched on every backend', async () => {
+    await assertBoardPersistedEverywhere(boardZero, 'Original Board 0', ['Original Board 0']);
+  });
 
   console.log(`\n🎉 ALL ${assertions} MILESTONE 42 ASSERTIONS PASSED! 🎉\n`);
 }

@@ -103,3 +103,24 @@ description: "Task checklist for Milestone 42: Reliable Board Persistence & Exte
 - [x] T013 Run `test-guard` on the Milestone 42 test suite and execute `node scratch/test_milestone42_persistence_clipboard.js` and `node scratch/test_milestone38_copy_paste_altx.js` (100% pass).
 - [x] T014 Execute `npm run build` (0 TypeScript/lint errors across renderer and electron).
 - [x] T015 Update `Plan.md` checkboxes and Section 4 (Session Handoff Tracker), run `docs-guard`, and commit/push changes.
+
+---
+
+## Phase 5: Prevent Deleted / Stale Canvas State From Overwriting Existing Boards (Regression Fix)
+
+**Root Cause Found in Manual Testing**:
+When the user creates new boards (`b1`, `b2`) after an existing board (`b0`), returns to Gallery (`b2` remains `activeBoardId` and `sceneStore` still holds `b2`'s entities), and deletes `b2` then `b1` from the Gallery:
+1. `BoardStore.deleteBoard()` (`src/store/boardStore.ts`) reassigns `activeBoardId` to `remaining[0].id` (`b0`) when `wasActive` is true, **without clearing `sceneStore` or tracking which board is loaded**.
+2. Clicking `b0` invokes `openBoard(b0)`, which unconditionally calls `await this.flushSave()` *before* loading `b0`.
+3. `captureSnapshot()` serializes `sceneStore` (still containing the deleted `b2`'s entities and title) under `activeBoardId = b0`, **overwriting `b0`** on disk, IndexedDB, and `localStorage` before `storage.getBoard(b0)` is read.
+
+- [x] T016 Track `loadedBoardId` and harden state transitions in `src/store/boardStore.ts`:
+  - Add `private loadedBoardId: string | null = null` to `BoardStore`, updated strictly when `sceneStore.loadEntities(...)` actually loads a board (`initialize`, `createNewBoard`, `importBoard`, `openBoard`), and cleared (`null`) when clearing the canvas.
+  - In `captureSnapshot()`: refuse to snapshot (`return null`) unless `boardId` is non-null, `this.loadedBoardId === boardId`, and `!this.inFlightDeletedIds.has(boardId)`. Also apply the `this.loadedBoardId === this.state.activeBoardId` guard inside `beforeunload`.
+  - In `openBoard()`, `createNewBoard()`, and `importBoard()`: only call `await this.flushSave()` when `this.state.currentView === 'board'`; otherwise `await this.saveQueue` so any prior background save finishes without flushing stale gallery canvas state.
+  - In `deleteBoard(id)`: whenever `wasActive || this.loadedBoardId === id`, clear `this.loadedBoardId = null`, reset canvas stores (`sceneStore.loadEntities([])`, `canvasStore.setBoardTitle('Untitled whiteboard')`, `canvasStore.setCamera(...)`, `rulerEngine.reset(...)`, `historyManager.clear()`, `selectionStore.clearSelection()`) inside `runTransition()`, and in Gallery view set `activeBoardId: null` (updating only `LAST_ACTIVE_KEY` if needed) instead of pointing `activeBoardId` at `remaining[0].id`.
+- [x] T017 Add regression test in `scratch/verify_m42_persistence_clipboard.ts` (executed via `node scratch/test_milestone42_persistence_clipboard.js`):
+  - Create/save `b0` with its own distinct note (`"Original Board 0"`), create `b1` and `b2` with distinct notes, navigate to `'gallery'`, delete `b2` and `b1`, then call `openBoard(b0)`.
+  - Assert `b0` still contains `"Original Board 0"` (title and entities intact across Electron disk, IndexedDB, `localStorage`, and `sceneStore`) and was NOT overwritten with `b2`'s or `b1`'s contents.
+  - Also test deleting `b2`/`b1` in gallery and then calling `createNewBoard('b3')` — assert `b0` remains untouched.
+- [x] T018 Run `clean-code-guard`, `test-guard`, `node scratch/test_milestone42_persistence_clipboard.js`, `node scratch/test_milestone38_copy_paste_altx.js`, and `npm run build`; update `Plan.md` and commit/push.

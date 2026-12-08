@@ -653,6 +653,8 @@ class BoardStore {
   private isTransitioning = false;
   private saveQueue: Promise<void> = Promise.resolve();
   private inFlightDeletedIds = new Set<string>();
+  /** Board whose entities currently live in `sceneStore`; null while the canvas is cleared. */
+  private loadedBoardId: string | null = null;
 
   constructor() {
     this.setupAutoSaveSubscriptions();
@@ -718,6 +720,7 @@ class BoardStore {
 
         if (summaries.length === 0) {
           // No boards saved in storage — start cleanly at the board picker
+          this.loadedBoardId = null;
           sceneStore.loadEntities([]);
           canvasStore.setCamera({ scale: 1.0, positionX: 0, positionY: 0 });
           rulerEngine.reset(0, 0, 0, false);
@@ -742,6 +745,7 @@ class BoardStore {
             : summaries[0].id;
 
         const targetRecord = await storage.getBoard(targetId);
+        this.loadedBoardId = targetRecord ? targetId : null;
         if (targetRecord) {
           sceneStore.loadEntities(targetRecord.canvasData.entities || []);
           canvasStore.setBoardTitle(targetRecord.title);
@@ -811,8 +815,12 @@ class BoardStore {
    * Creates a new blank whiteboard and transitions immediately to canvas
    */
   public async createNewBoard(customTitle?: string): Promise<string> {
-    // Flush current board if any
-    await this.flushSave();
+    // Flush the active board only while its canvas is actually mounted.
+    if (this.state.currentView === 'board') {
+      await this.flushSave();
+    } else {
+      await this.saveQueue;
+    }
 
     const newId = this.generateId();
     const title = customTitle || 'Untitled whiteboard';
@@ -821,6 +829,7 @@ class BoardStore {
     await this.runTransition(async () => {
       // Pristine board initialization (Milestone 18.1)
       sceneStore.loadEntities([]);
+      this.loadedBoardId = newId;
       canvasStore.setBoardTitle(title);
       canvasStore.setCamera({ scale: 1.0, positionX: 0, positionY: 0 });
       rulerEngine.reset(0, 0, 0, false);
@@ -874,7 +883,11 @@ class BoardStore {
    * Imports an external .whiteboard or JSON bundle into the repository and opens it
    */
   public async importBoard(title: string, canvasData: any): Promise<string> {
-    await this.flushSave();
+    if (this.state.currentView === 'board') {
+      await this.flushSave();
+    } else {
+      await this.saveQueue;
+    }
 
     const newId = this.generateId();
 
@@ -918,6 +931,7 @@ class BoardStore {
       };
 
       sceneStore.loadEntities(entities);
+      this.loadedBoardId = newId;
       canvasStore.setBoardTitle(boardTitle);
       if (record.canvasData.gridPattern) {
         canvasStore.setGridPattern(record.canvasData.gridPattern);
@@ -952,8 +966,12 @@ class BoardStore {
       return;
     }
 
-    // Flush current board save
-    await this.flushSave();
+    // Flush the active board only while its canvas is actually mounted.
+    if (this.state.currentView === 'board') {
+      await this.flushSave();
+    } else {
+      await this.saveQueue;
+    }
 
     const record = await storage.getBoard(id);
     if (!record) {
@@ -970,6 +988,7 @@ class BoardStore {
 
       // Load board contents
       sceneStore.loadEntities(record.canvasData.entities || []);
+      this.loadedBoardId = id;
       canvasStore.setBoardTitle(record.title);
       if (record.canvasData.gridPattern) {
         canvasStore.setGridPattern(record.canvasData.gridPattern);
@@ -1081,6 +1100,20 @@ class BoardStore {
   }
 
   /**
+   * Clears the canvas and forgets which board was loaded. Must be called inside
+   * `runTransition()` so the resulting store notifications cannot auto-save.
+   */
+  private clearLoadedBoard() {
+    this.loadedBoardId = null;
+    sceneStore.loadEntities([]);
+    canvasStore.setBoardTitle('Untitled whiteboard');
+    canvasStore.setCamera({ scale: 1.0, positionX: 0, positionY: 0 });
+    rulerEngine.reset(0, 0, 0, false);
+    historyManager.clear();
+    selectionStore.clearSelection();
+  }
+
+  /**
    * Deletes a whiteboard by ID
    */
   public async deleteBoard(id: string): Promise<void> {
@@ -1093,49 +1126,49 @@ class BoardStore {
 
       const remaining = this.state.boards.filter((b) => b.id !== id);
       const wasActive = this.state.activeBoardId === id;
+      const hadLoadedBoard = this.loadedBoardId === id;
       const isGallery = this.state.currentView === 'gallery';
 
-      if (remaining.length === 0) {
-        // No boards left — clear canvas state and stay in (or return to) board picker gallery
+      // The canvas may still hold the deleted board's entities even when
+      // `activeBoardId` moved on, so drop them before any further save.
+      if (wasActive || hadLoadedBoard) {
         await this.runTransition(async () => {
-          sceneStore.loadEntities([]);
-          canvasStore.setBoardTitle('Untitled whiteboard');
-          canvasStore.setCamera({ scale: 1.0, positionX: 0, positionY: 0 });
-          rulerEngine.reset(0, 0, 0, false);
-          historyManager.clear();
-          selectionStore.clearSelection();
-          inkingStore.resetToDefaults();
-          localStorage.removeItem(LAST_ACTIVE_KEY);
+          this.clearLoadedBoard();
+          if (remaining.length === 0) {
+            inkingStore.resetToDefaults();
+          }
+        });
+      }
 
-          this.setState({
-            boards: [],
-            activeBoardId: null,
-            currentView: 'gallery',
-          });
+      if (remaining.length === 0) {
+        // No boards left — stay in (or return to) the board picker gallery.
+        localStorage.removeItem(LAST_ACTIVE_KEY);
+        this.setState({
+          boards: [],
+          activeBoardId: null,
+          currentView: 'gallery',
         });
         return;
       }
 
-      // Remaining boards exist
       if (isGallery) {
-        // Stay in gallery; if the deleted board was active, point activeBoardId to the first remaining
-        const newActiveId = wasActive ? remaining[0].id : this.state.activeBoardId;
-        if (wasActive && newActiveId) {
-          localStorage.setItem(LAST_ACTIVE_KEY, newActiveId);
+        // Stay in gallery; never point `activeBoardId` at a board whose
+        // contents are not loaded — that would let `flushSave()` overwrite it.
+        if (wasActive) {
+          localStorage.removeItem(LAST_ACTIVE_KEY);
         }
         this.setState({
           boards: remaining,
-          activeBoardId: newActiveId,
+          activeBoardId: wasActive ? null : this.state.activeBoardId,
           currentView: 'gallery',
         });
-      } else {
-        // In 'board' view: switch to next available board
-        if (wasActive) {
-          this.setState({ boards: remaining });
-          await this.openBoard(remaining[0].id);
-        } else {
-          this.setState({ boards: remaining });
-        }
+        return;
+      }
+
+      // Board view: switch to the next available board when the deleted one was open.
+      this.setState({ boards: remaining });
+      if (wasActive) {
+        await this.openBoard(remaining[0].id);
       }
     } finally {
       // The board is fully gone once every pending flush has observed the guard.
@@ -1161,7 +1194,13 @@ class BoardStore {
 
   private captureSnapshot(): SaveSnapshot | null {
     const boardId = this.state.activeBoardId;
-    if (!boardId || this.inFlightDeletedIds.has(boardId)) return null;
+    if (
+      !boardId ||
+      this.loadedBoardId !== boardId ||
+      this.inFlightDeletedIds.has(boardId)
+    ) {
+      return null;
+    }
 
     const currentRuler = rulerEngine.getState();
     const camera = canvasStore.getState().camera;
@@ -1299,6 +1338,7 @@ class BoardStore {
         if (
           !this.state.activeBoardId ||
           this.state.currentView !== 'board' ||
+          this.loadedBoardId !== this.state.activeBoardId ||
           this.inFlightDeletedIds.has(this.state.activeBoardId)
         ) {
           return;
