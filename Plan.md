@@ -991,11 +991,32 @@ Quality Gates & Execution Steps:
 
 ---
 
+### Milestone 42: Reliable Board Persistence & External Image Clipboard Paste Fix
+- [x] **42.1 Electron Native Disk Board Persistence & Clipboard IPC (`electron/main.cts`, `electron/preload.cts`, `src/types/electron.d.ts`):**
+  - Store boards atomically as `<safeId>.json` in `path.join(app.getPath('userData'), 'boards')` with temp-file + `renameSync`, `_deleted.json` tombstones, and synchronous `boards:save-sync` for `beforeunload` close safety.
+  - Expose `boards:list`, `boards:get`, `boards:save`, `boards:delete`, `boards:save-sync`, `clipboard:read`, and `clipboard:write-text` via `electronAPI`.
+- [x] **42.2 Multi-Backend Board Storage Hardening & Race-Free `BoardStore` (`src/store/boardStore.ts`, `src/tools/ExportEngine.ts`):**
+  - Await `tx.oncomplete` (not `req.onsuccess`) and `await` promises inside `try/catch` in `BoardStorage`.
+  - Reset `dbPromise` on error, block, close, or versionchange so transient IndexedDB failures self-heal.
+  - Reconcile boards across Electron disk, IndexedDB, and all `localStorage` `whiteboard:board:*` keys by `updatedAt` with deletion tombstones so boards never vanish or resurrect.
+  - Serialize `flushSave()` via `saveQueue`, guard `openBoard`/`createNewBoard`/`importBoard`/`initialize` transitions against premature `scheduleAutoSave()`, cancel `autoSaveTimer` on `deleteBoard`, and add a `2000ms` timeout to `loadImage()` in `ExportEngine.generateThumbnail()`.
+- [x] **42.3 System-Clipboard-First Universal Paste & Buffer Invalidation (`src/tools/clipboard.ts`, `src/canvas/CanvasViewport.tsx`):**
+  - Inspect live system clipboard (Electron `readClipboard()` / W3C `navigator.clipboard.read()` & `readText()`) for `open-whiteboard-entities` JSON, `image/*` blobs/files, and external `text/plain` BEFORE falling back to `inMemoryClipboardBuffer`.
+  - Clear `inMemoryClipboardBuffer` (`clearInMemoryClipboardBuffer()`) whenever an external image or external plain text is detected on the clipboard so copied pen strokes never block subsequent photo/text pastes.
+  - Align `CanvasViewport.tsx` `handlePaste(e: ClipboardEvent)` with the same priority order and `e.clipboardData.files` support.
+- [x] **42.4 Quality Gates, Automated Verification, Build & Git Sync:**
+  - Run `clean-code-guard` on all modified files.
+  - Author `scratch/test_milestone42_persistence_clipboard.js` and audit with `test-guard`.
+  - Run `node scratch/test_milestone42_persistence_clipboard.js` and `node scratch/test_milestone38_copy_paste_altx.js` (100% pass).
+  - Run `npm run build` with 0 errors, update `Plan.md`, and commit/push.
+
+---
+
 ## 4. Session Handoff & Resume Tracker
 > **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
 
-- **Last Completed Sub-Task:** `Milestone 41 Complete: Rebuilt dual-mode highlighter engine with PdfCraft text snapping, removed the PDF text-selection QuickBar, verified with 50/50 assertions and a clean renderer/electron build.`
-- **Current Active Sub-Task:** `Milestone 41 implementation, tests, build and git synchronization complete. Awaiting review.`
-- **Active Spec Kit Path:** `.specify/specs/041-highlighter-rebuild/tasks.md`
-- **Next Recommended Action for Gemini (agy):** *Review Milestone 41 git diff, the 50-assertion test report, and the clean production build.*
-- **Next Recommended Action for OpenCode:** `Await the next milestone specification; Milestone 41 is complete.`
+- **Last Completed Sub-Task:** `Milestone 42 Complete: Electron atomic disk board persistence + clipboard IPC, durable multi-backend BoardStorage reconciliation with tombstones, race-free BoardStore save queue/transitions, 2000ms thumbnail-image timeout, and system-clipboard-first universal paste with in-memory invalidation; 22/22 Milestone 42 assertions pass, Milestone 38 suite still 11/11, npm run build clean.`
+- **Current Active Sub-Task:** `Milestone 42 Complete (Awaiting Gemini review and release verification).`
+- **Active Spec Kit Path:** `.specify/specs/042-board-persistence-clipboard-fix/tasks.md`
+- **Next Recommended Action for Gemini (agy):** *Review Agent Beta's Milestone 42 commit diff, test report, and production build.*
+- **Next Recommended Action for OpenCode:** `Await Milestone 43 planning or address review feedback for Milestone 42.`

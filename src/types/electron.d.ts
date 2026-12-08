@@ -1,3 +1,27 @@
+export interface BoardsListResult {
+  summaries: BoardSummaryRecord[];
+  deletedIds: string[];
+}
+
+export interface BoardSummaryRecord {
+  id: string;
+  title: string;
+  thumbnailDataUrl: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BoardRecordLike extends BoardSummaryRecord {
+  canvasData: unknown;
+}
+
+export interface ClipboardReadResult {
+  text: string;
+  imageDataUrl: string | null;
+  imageMime: string | null;
+  fileName?: string | null;
+}
+
 export interface ElectronAPI {
   isElectron: boolean;
   minimize: () => Promise<void>;
@@ -29,6 +53,13 @@ export interface ElectronAPI {
     fileName?: string;
     arrayBuffer?: ArrayBuffer;
   }>;
+  listBoards: () => Promise<BoardsListResult>;
+  getBoard: (id: string) => Promise<BoardRecordLike | null>;
+  saveBoard: (record: BoardRecordLike) => Promise<boolean>;
+  saveBoardSync: (record: BoardRecordLike) => boolean;
+  deleteBoard: (id: string) => Promise<boolean>;
+  readClipboard: () => Promise<ClipboardReadResult>;
+  writeClipboardText: (text: string) => Promise<boolean>;
 }
 
 declare global {

@@ -51,14 +51,51 @@ function downloadBlob(blob: Blob, filename: string) {
 }
 
 /**
- * Loads an image from data URI or URL into an HTMLImageElement
+ * Loads an image from data URI or URL into an HTMLImageElement.
+ *
+ * A bounded timeout guarantees a stalled or corrupt image can never block
+ * board saving (thumbnail generation) indefinitely.
  */
-function loadImage(src: string): Promise<HTMLImageElement> {
+function loadImage(src: string, timeoutMs = 2000): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      img.onload = null;
+      img.onerror = null;
+    };
+
+    const fail = (reason: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(reason);
+    };
+
+    timer = setTimeout(() => {
+      if (settled) return;
+      fail(new Error(`Image load timed out after ${timeoutMs}ms`));
+      try {
+        img.src = '';
+      } catch {
+        // Best effort: abandon the pending image request
+      }
+    }, timeoutMs);
+
     img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = (err) => reject(err);
+    img.onload = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(img);
+    };
+    img.onerror = (err) => fail(err);
     img.src = src;
   });
 }

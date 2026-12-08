@@ -63,212 +63,577 @@ const STORE_NAME = 'boards';
 const LAST_ACTIVE_KEY = 'whiteboard:lastActiveBoardId';
 const LOCALSTORAGE_PREFIX = 'whiteboard:board:';
 const LOCALSTORAGE_LIST_KEY = 'whiteboard:board_ids';
+const LOCALSTORAGE_DELETED_KEY = 'whiteboard:deleted_boards';
 
-// ================= IndexedDB Helper =================
-class BoardStorage {
+type RecordSource = 'electron' | 'indexeddb' | 'localstorage';
+
+interface MergedRecord {
+  record: BoardRecord;
+  fullRecord: BoardRecord | null;
+  sources: Set<RecordSource>;
+}
+
+function toTime(value: string | undefined | null): number {
+  if (!value) return 0;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function getElectronAPI(): Window['electronAPI'] {
+  return typeof window !== 'undefined' ? window.electronAPI : undefined;
+}
+
+function normalizeRecord(candidate: unknown): BoardRecord | null {
+  if (!candidate || typeof candidate !== 'object') return null;
+  const raw = candidate as Partial<BoardRecord>;
+  if (typeof raw.id !== 'string' || raw.id.length === 0) return null;
+  const canvasData: Partial<BoardCanvasData> =
+    raw.canvasData && typeof raw.canvasData === 'object' ? raw.canvasData : {};
+  return {
+    id: raw.id,
+    title: typeof raw.title === 'string' ? raw.title : 'Untitled whiteboard',
+    thumbnailDataUrl: typeof raw.thumbnailDataUrl === 'string' ? raw.thumbnailDataUrl : '',
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date(0).toISOString(),
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date(0).toISOString(),
+    canvasData: {
+      ...canvasData,
+      entities: Array.isArray(canvasData.entities) ? canvasData.entities : [],
+    },
+  };
+}
+
+// ================= Multi-Backend Storage Engine =================
+export class BoardStorage {
   private dbPromise: Promise<IDBDatabase> | null = null;
   private hasIndexedDB = typeof window !== 'undefined' && 'indexedDB' in window;
 
-  private getDB(): Promise<IDBDatabase> {
-    if (!this.hasIndexedDB) {
-      return Promise.reject(new Error('IndexedDB not supported'));
-    }
-    if (!this.dbPromise) {
-      this.dbPromise = new Promise((resolve, reject) => {
-        const req = window.indexedDB.open(DB_NAME, DB_VERSION);
-        req.onupgradeneeded = () => {
-          const db = req.result;
-          if (!db.objectStoreNames.contains(STORE_NAME)) {
-            const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
-            store.createIndex('updatedAt', 'updatedAt', { unique: false });
-          }
-        };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-    }
-    return this.dbPromise;
-  }
+  // ---------- Deletion tombstones ----------
 
-  private async tryMigrateLegacy(targetDb: IDBDatabase): Promise<BoardRecord[]> {
-    if (!this.hasIndexedDB) return [];
-    return new Promise((resolve) => {
-      try {
-        const req = window.indexedDB.open(LEGACY_DB_NAME);
-        req.onerror = () => resolve([]);
-        req.onsuccess = () => {
-          const legacyDb = req.result;
-          if (!legacyDb.objectStoreNames.contains(STORE_NAME)) {
-            legacyDb.close();
-            return resolve([]);
-          }
-          const tx = legacyDb.transaction(STORE_NAME, 'readonly');
-          const store = tx.objectStore(STORE_NAME);
-          const getReq = store.getAll();
-          getReq.onsuccess = async () => {
-            const records = (getReq.result as BoardRecord[]) || [];
-            legacyDb.close();
-            if (records.length > 0) {
-              const writeTx = targetDb.transaction(STORE_NAME, 'readwrite');
-              const writeStore = writeTx.objectStore(STORE_NAME);
-              for (const rec of records) {
-                writeStore.put(rec);
-              }
-            }
-            resolve(records);
-          };
-          getReq.onerror = () => {
-            legacyDb.close();
-            resolve([]);
-          };
-        };
-      } catch {
-        resolve([]);
-      }
-    });
-  }
-
-  public async getAllSummaries(): Promise<BoardSummary[]> {
-    if (this.hasIndexedDB) {
-      try {
-        const db = await this.getDB();
-        let records = await new Promise<BoardRecord[]>((resolve, reject) => {
-          const tx = db.transaction(STORE_NAME, 'readonly');
-          const store = tx.objectStore(STORE_NAME);
-          const req = store.getAll();
-          req.onsuccess = () => resolve((req.result as BoardRecord[]) || []);
-          req.onerror = () => reject(req.error);
-        });
-
-        if (records.length === 0) {
-          // Attempt legacy migration once
-          const migrated = await this.tryMigrateLegacy(db);
-          if (migrated.length > 0) {
-            records = migrated;
-          }
-        }
-
-        records.sort(
-          (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-        );
-        return records.map(({ id, title, thumbnailDataUrl, createdAt, updatedAt }) => ({
-          id,
-          title,
-          thumbnailDataUrl,
-          createdAt,
-          updatedAt,
-        }));
-      } catch (err) {
-        console.warn('[BoardStorage] IndexedDB getAll error, falling back to LocalStorage', err);
-      }
-    }
-
-    // LocalStorage Fallback
+  private readLocalTombstones(): string[] {
+    if (typeof localStorage === 'undefined') return [];
     try {
-      const idsRaw = localStorage.getItem(LOCALSTORAGE_LIST_KEY);
-      const ids: string[] = idsRaw ? JSON.parse(idsRaw) : [];
-      const summaries: BoardSummary[] = [];
-      for (const id of ids) {
-        const raw = localStorage.getItem(LOCALSTORAGE_PREFIX + id);
-        if (raw) {
-          const { id: bId, title, thumbnailDataUrl, createdAt, updatedAt } = JSON.parse(raw);
-          summaries.push({ id: bId, title, thumbnailDataUrl, createdAt, updatedAt });
-        }
-      }
-      summaries.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-      return summaries;
+      const raw = localStorage.getItem(LOCALSTORAGE_DELETED_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === 'string')
+        : [];
     } catch {
       return [];
     }
   }
 
-  public async getBoard(id: string): Promise<BoardRecord | null> {
-    if (this.hasIndexedDB) {
+  private writeLocalTombstones(ids: string[]): void {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(LOCALSTORAGE_DELETED_KEY, JSON.stringify([...new Set(ids)]));
+    } catch (err) {
+      console.warn('[BoardStorage] Could not persist deletion tombstones:', err);
+    }
+  }
+
+  private addLocalTombstone(id: string): void {
+    const ids = this.readLocalTombstones();
+    if (!ids.includes(id)) {
+      ids.push(id);
+      this.writeLocalTombstones(ids);
+    }
+  }
+
+  private removeLocalTombstone(id: string): void {
+    const ids = this.readLocalTombstones();
+    if (ids.includes(id)) {
+      this.writeLocalTombstones(ids.filter((existing) => existing !== id));
+    }
+  }
+
+  private async collectTombstones(): Promise<Set<string>> {
+    const tombstones = new Set<string>(this.readLocalTombstones());
+    const api = getElectronAPI();
+    if (api?.listBoards) {
       try {
-        const db = await this.getDB();
-        return new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_NAME, 'readonly');
-          const store = tx.objectStore(STORE_NAME);
-          const req = store.get(id);
-          req.onsuccess = () => resolve(req.result || null);
-          req.onerror = () => reject(req.error);
-        });
+        const result = await api.listBoards();
+        for (const id of result?.deletedIds ?? []) tombstones.add(id);
       } catch (err) {
-        console.warn('[BoardStorage] IndexedDB get error, falling back to LocalStorage', err);
+        console.warn('[BoardStorage] Could not read Electron deletion tombstones:', err);
+      }
+    }
+    return tombstones;
+  }
+
+  // ---------- IndexedDB helpers ----------
+
+  private getDB(): Promise<IDBDatabase> {
+    if (!this.hasIndexedDB) {
+      return Promise.reject(new Error('IndexedDB not supported'));
+    }
+    if (this.dbPromise) return this.dbPromise;
+
+    const openPromise = new Promise<IDBDatabase>((resolve, reject) => {
+      let req: IDBOpenDBRequest;
+      try {
+        req = window.indexedDB.open(DB_NAME, DB_VERSION);
+      } catch (err) {
+        reject(err);
+        return;
+      }
+
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+          store.createIndex('updatedAt', 'updatedAt', { unique: false });
+        }
+      };
+
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => {
+          if (this.dbPromise === openPromise) this.dbPromise = null;
+        };
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch {
+            // Connection already closing
+          }
+          if (this.dbPromise === openPromise) this.dbPromise = null;
+        };
+        resolve(db);
+      };
+
+      req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+      req.onblocked = () => reject(new Error('IndexedDB open blocked'));
+    });
+
+    this.dbPromise = openPromise;
+    // Never cache a failed connection: the next call retries the open.
+    openPromise.catch(() => {
+      if (this.dbPromise === openPromise) this.dbPromise = null;
+    });
+    return openPromise;
+  }
+
+  private transactionDone(tx: IDBTransaction): Promise<void> {
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+    });
+  }
+
+  private async writeRecord(db: IDBDatabase, record: BoardRecord): Promise<void> {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).put(record);
+    await this.transactionDone(tx);
+  }
+
+  private async deleteRecord(db: IDBDatabase, id: string): Promise<void> {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).delete(id);
+    await this.transactionDone(tx);
+  }
+
+  private async readRecord(db: IDBDatabase, id: string): Promise<BoardRecord | null> {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(id);
+      req.onsuccess = () => resolve(normalizeRecord(req.result));
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  private async readAllRecords(db: IDBDatabase): Promise<BoardRecord[]> {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).getAll();
+      req.onsuccess = () => {
+        const records = Array.isArray(req.result) ? req.result : [];
+        resolve(
+          records
+            .map((record) => normalizeRecord(record))
+            .filter((record): record is BoardRecord => record !== null)
+        );
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  private async tryMigrateLegacy(targetDb: IDBDatabase): Promise<BoardRecord[]> {
+    if (!this.hasIndexedDB) return [];
+
+    const records = await new Promise<BoardRecord[]>((resolve) => {
+      try {
+        const req = window.indexedDB.open(LEGACY_DB_NAME);
+        req.onerror = () => resolve([]);
+        req.onblocked = () => resolve([]);
+        req.onsuccess = () => {
+          const legacyDb = req.result;
+          try {
+            if (!legacyDb.objectStoreNames.contains(STORE_NAME)) {
+              legacyDb.close();
+              resolve([]);
+              return;
+            }
+            const tx = legacyDb.transaction(STORE_NAME, 'readonly');
+            const getReq = tx.objectStore(STORE_NAME).getAll();
+            getReq.onsuccess = () => {
+              const migrated = (getReq.result as BoardRecord[]) || [];
+              legacyDb.close();
+              resolve(
+                migrated
+                  .map((record) => normalizeRecord(record))
+                  .filter((record): record is BoardRecord => record !== null)
+              );
+            };
+            getReq.onerror = () => {
+              legacyDb.close();
+              resolve([]);
+            };
+          } catch {
+            try {
+              legacyDb.close();
+            } catch {
+              // Ignore close failures
+            }
+            resolve([]);
+          }
+        };
+      } catch {
+        resolve([]);
+      }
+    });
+
+    if (records.length > 0) {
+      try {
+        const tx = targetDb.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        for (const record of records) {
+          store.put(record);
+        }
+        await this.transactionDone(tx);
+      } catch (err) {
+        console.warn('[BoardStorage] Legacy IndexedDB migration failed:', err);
       }
     }
 
-    // LocalStorage Fallback
+    return records;
+  }
+
+  // ---------- LocalStorage helpers ----------
+
+  private readLocalBoard(id: string): BoardRecord | null {
+    if (typeof localStorage === 'undefined') return null;
     try {
       const raw = localStorage.getItem(LOCALSTORAGE_PREFIX + id);
-      return raw ? JSON.parse(raw) : null;
+      return raw ? normalizeRecord(JSON.parse(raw)) : null;
     } catch {
       return null;
     }
   }
 
-  public async saveBoard(board: BoardRecord): Promise<void> {
-    if (this.hasIndexedDB) {
-      try {
-        const db = await this.getDB();
-        return new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_NAME, 'readwrite');
-          const store = tx.objectStore(STORE_NAME);
-          const req = store.put(board);
-          req.onsuccess = () => resolve();
-          req.onerror = () => reject(req.error);
-        });
-      } catch (err) {
-        console.warn('[BoardStorage] IndexedDB save error, falling back to LocalStorage', err);
-      }
+  private readLocalIds(): string[] {
+    if (typeof localStorage === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(LOCALSTORAGE_LIST_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === 'string')
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Collects every `whiteboard:board:*` record, including legacy/orphaned keys that
+   * were written by `beforeunload` without updating `whiteboard:board_ids`.
+   */
+  private readLocalStorageRecords(): BoardRecord[] {
+    if (typeof localStorage === 'undefined') return [];
+    const records: BoardRecord[] = [];
+    const seen = new Set<string>();
+
+    for (const id of this.readLocalIds()) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const record = this.readLocalBoard(id);
+      if (record) records.push(record);
     }
 
-    // LocalStorage Fallback
+    try {
+      const length = localStorage.length ?? 0;
+      for (let index = 0; index < length; index += 1) {
+        const key = localStorage.key(index);
+        if (!key || !key.startsWith(LOCALSTORAGE_PREFIX)) continue;
+        const id = key.slice(LOCALSTORAGE_PREFIX.length);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const record = this.readLocalBoard(id);
+        if (record) records.push(record);
+      }
+    } catch (err) {
+      console.warn('[BoardStorage] Could not scan localStorage boards:', err);
+    }
+
+    return records;
+  }
+
+  private writeLocalStorageMirror(board: BoardRecord): void {
+    if (typeof localStorage === 'undefined') return;
     try {
       localStorage.setItem(LOCALSTORAGE_PREFIX + board.id, JSON.stringify(board));
-      const idsRaw = localStorage.getItem(LOCALSTORAGE_LIST_KEY);
-      const ids: string[] = idsRaw ? JSON.parse(idsRaw) : [];
+      const ids = this.readLocalIds();
       if (!ids.includes(board.id)) {
         ids.push(board.id);
         localStorage.setItem(LOCALSTORAGE_LIST_KEY, JSON.stringify(ids));
       }
-    } catch (e) {
-      console.error('[BoardStorage] Failed to save board in fallback storage:', e);
+    } catch (err) {
+      // Large image/PDF boards can exceed the ~5MB origin quota; the durable
+      // backends (Electron disk / IndexedDB) still hold the authoritative copy.
+      console.warn('[BoardStorage] LocalStorage mirror skipped (quota or unavailable):', err);
     }
   }
 
-  public async deleteBoard(id: string): Promise<void> {
-    if (this.hasIndexedDB) {
+  // ---------- Cross-backend reconciliation ----------
+
+  private mergeRecord(
+    merged: Map<string, MergedRecord>,
+    record: BoardRecord,
+    source: RecordSource,
+    hasFullData: boolean
+  ) {
+    const existing = merged.get(record.id);
+    if (!existing) {
+      merged.set(record.id, {
+        record,
+        fullRecord: hasFullData ? record : null,
+        sources: new Set([source]),
+      });
+      return;
+    }
+
+    existing.sources.add(source);
+    if (hasFullData) {
+      if (!existing.fullRecord || toTime(record.updatedAt) > toTime(existing.fullRecord.updatedAt)) {
+        existing.fullRecord = record;
+      }
+    }
+    if (toTime(record.updatedAt) > toTime(existing.record.updatedAt)) {
+      existing.record = record;
+    }
+  }
+
+  private async collectMergedRecords(): Promise<{
+    merged: Map<string, MergedRecord>;
+    tombstones: Set<string>;
+  }> {
+    const merged = new Map<string, MergedRecord>();
+    const tombstones = await this.collectTombstones();
+    const api = getElectronAPI();
+
+    if (api?.listBoards) {
       try {
-        const db = await this.getDB();
-        return new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_NAME, 'readwrite');
-          const store = tx.objectStore(STORE_NAME);
-          const req = store.delete(id);
-          req.onsuccess = () => resolve();
-          req.onerror = () => reject(req.error);
-        });
+        const result = await api.listBoards();
+        for (const summary of result?.summaries ?? []) {
+          const record = normalizeRecord(summary);
+          // `boards:list` returns summaries without canvasData — never use them
+          // to overwrite a full record in another backend.
+          if (record) this.mergeRecord(merged, record, 'electron', false);
+        }
       } catch (err) {
-        console.warn('[BoardStorage] IndexedDB delete error, falling back to LocalStorage', err);
+        console.warn('[BoardStorage] Electron board listing failed:', err);
       }
     }
 
-    // LocalStorage Fallback
-    try {
-      localStorage.removeItem(LOCALSTORAGE_PREFIX + id);
-      const idsRaw = localStorage.getItem(LOCALSTORAGE_LIST_KEY);
-      if (idsRaw) {
-        const ids: string[] = JSON.parse(idsRaw);
-        const filtered = ids.filter((bId) => bId !== id);
-        localStorage.setItem(LOCALSTORAGE_LIST_KEY, JSON.stringify(filtered));
+    if (this.hasIndexedDB) {
+      try {
+        const db = await this.getDB();
+        let records = await this.readAllRecords(db);
+        if (records.length === 0) {
+          records = await this.tryMigrateLegacy(db);
+        }
+        for (const record of records) {
+          this.mergeRecord(merged, record, 'indexeddb', true);
+        }
+      } catch (err) {
+        console.warn('[BoardStorage] IndexedDB read failed, using other backends:', err);
       }
-    } catch (e) {
-      console.error('[BoardStorage] Failed to delete board in fallback storage:', e);
+    }
+
+    for (const record of this.readLocalStorageRecords()) {
+      this.mergeRecord(merged, record, 'localstorage', true);
+    }
+
+    for (const id of tombstones) {
+      merged.delete(id);
+    }
+
+    return { merged, tombstones };
+  }
+
+  private async backfillMergedRecords(merged: Map<string, MergedRecord>): Promise<void> {
+    const writes: Promise<void>[] = [];
+    const canWriteElectron = !!getElectronAPI()?.saveBoard;
+    for (const entry of merged.values()) {
+      const fullRecord = entry.fullRecord;
+      if (!fullRecord) continue;
+      // Never let an older full record clobber a newer authoritative summary.
+      if (toTime(fullRecord.updatedAt) < toTime(entry.record.updatedAt)) continue;
+      const missingElectron = canWriteElectron && !entry.sources.has('electron');
+      const missingIndexedDB = this.hasIndexedDB && !entry.sources.has('indexeddb');
+      if (!missingElectron && !missingIndexedDB) continue;
+      writes.push(
+        this.saveBoard(fullRecord).catch((err) => {
+          console.warn('[BoardStorage] Reconciliation backfill failed:', err);
+        })
+      );
+    }
+    await Promise.allSettled(writes);
+  }
+
+  public async getAllSummaries(): Promise<BoardSummary[]> {
+    const { merged } = await this.collectMergedRecords();
+
+    // Migrate records that only exist in one backend into the durable stores.
+    await this.backfillMergedRecords(merged);
+
+    return [...merged.values()]
+      .map(({ record }) => ({
+        id: record.id,
+        title: record.title,
+        thumbnailDataUrl: record.thumbnailDataUrl,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
+      }))
+      .sort((a, b) => toTime(b.updatedAt) - toTime(a.updatedAt));
+  }
+
+  public async getBoard(id: string): Promise<BoardRecord | null> {
+    if (!id) return null;
+    const tombstones = await this.collectTombstones();
+    if (tombstones.has(id)) return null;
+
+    const merged = new Map<string, MergedRecord>();
+    const api = getElectronAPI();
+
+    if (api?.getBoard) {
+      try {
+        const record = normalizeRecord(await api.getBoard(id));
+        if (record) this.mergeRecord(merged, record, 'electron', true);
+      } catch (err) {
+        console.warn('[BoardStorage] Electron board read failed:', err);
+      }
+    }
+
+    if (this.hasIndexedDB) {
+      try {
+        const db = await this.getDB();
+        const record = await this.readRecord(db, id);
+        if (record) {
+          this.mergeRecord(merged, record, 'indexeddb', true);
+        } else {
+          const migrated = await this.tryMigrateLegacy(db);
+          for (const candidate of migrated) {
+            if (candidate.id === id) this.mergeRecord(merged, candidate, 'indexeddb', true);
+          }
+        }
+      } catch (err) {
+        console.warn('[BoardStorage] IndexedDB read failed, using other backends:', err);
+      }
+    }
+
+    const localRecord = this.readLocalBoard(id);
+    if (localRecord) this.mergeRecord(merged, localRecord, 'localstorage', true);
+
+    const entry = merged.get(id);
+    if (!entry) return null;
+
+    const apiHasSave = !!getElectronAPI()?.saveBoard;
+    const missingElectron = apiHasSave && !entry.sources.has('electron');
+    const missingIndexedDB = this.hasIndexedDB && !entry.sources.has('indexeddb');
+    if (missingElectron || missingIndexedDB) {
+      await this.saveBoard(entry.record).catch((err) => {
+        console.warn('[BoardStorage] Board backfill failed:', err);
+      });
+    }
+
+    return entry.record;
+  }
+
+  public async saveBoard(board: BoardRecord): Promise<void> {
+    if (!board || typeof board.id !== 'string' || board.id.length === 0) return;
+    const record = normalizeRecord(board);
+    if (!record) return;
+
+    // Explicitly saving a board revives it: drop any deletion tombstone.
+    this.removeLocalTombstone(record.id);
+
+    const api = getElectronAPI();
+    if (api?.saveBoard) {
+      try {
+        await api.saveBoard(record);
+      } catch (err) {
+        console.warn('[BoardStorage] Electron disk save failed:', err);
+      }
+    }
+
+    if (this.hasIndexedDB) {
+      try {
+        const db = await this.getDB();
+        await this.writeRecord(db, record);
+      } catch (err) {
+        console.warn('[BoardStorage] IndexedDB save failed, using other backends:', err);
+      }
+    }
+
+    this.writeLocalStorageMirror(record);
+  }
+
+  public async deleteBoard(id: string): Promise<void> {
+    if (!id) return;
+    this.addLocalTombstone(id);
+
+    const api = getElectronAPI();
+    if (api?.deleteBoard) {
+      try {
+        await api.deleteBoard(id);
+      } catch (err) {
+        console.warn('[BoardStorage] Electron disk delete failed:', err);
+      }
+    }
+
+    if (this.hasIndexedDB) {
+      try {
+        const db = await this.getDB();
+        await this.deleteRecord(db, id);
+      } catch (err) {
+        console.warn('[BoardStorage] IndexedDB delete failed, using other backends:', err);
+      }
+    }
+
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem(LOCALSTORAGE_PREFIX + id);
+        const remaining = this.readLocalIds().filter((existing) => existing !== id);
+        localStorage.setItem(LOCALSTORAGE_LIST_KEY, JSON.stringify(remaining));
+      } catch (err) {
+        console.warn('[BoardStorage] LocalStorage delete failed:', err);
+      }
     }
   }
 }
 
 const storage = new BoardStorage();
+
+interface SaveSnapshot {
+  boardId: string;
+  title: string;
+  entities: CanvasEntity[];
+  gridPattern: GridPatternType;
+  camera: CameraMatrix;
+  ruler: BoardRulerData;
+  capturedAt: string;
+}
 
 // ================= Reactive Board Store =================
 class BoardStore {
@@ -285,6 +650,9 @@ class BoardStore {
   private listeners = new Set<() => void>();
   private autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private isInitialized = false;
+  private isTransitioning = false;
+  private saveQueue: Promise<void> = Promise.resolve();
+  private inFlightDeletedIds = new Set<string>();
 
   constructor() {
     this.setupAutoSaveSubscriptions();
@@ -314,6 +682,27 @@ class BoardStore {
     this.notify();
   }
 
+  private cancelAutoSaveTimer() {
+    if (this.autoSaveTimer) {
+      clearTimeout(this.autoSaveTimer);
+      this.autoSaveTimer = null;
+    }
+  }
+
+  /**
+   * Runs a board swap with auto-save suppressed so `sceneStore` / `canvasStore`
+   * notifications emitted before `activeBoardId` updates can never save the
+   * previous board with the new board's contents.
+   */
+  private async runTransition<T>(task: () => Promise<T>): Promise<T> {
+    this.isTransitioning = true;
+    try {
+      return await task();
+    } finally {
+      this.isTransitioning = false;
+    }
+  }
+
   /**
    * Initializes multi-board repository on application start.
    * Seamlessly seeds an initial board if none exists.
@@ -324,24 +713,27 @@ class BoardStore {
     this.setState({ isLoading: true });
 
     try {
-      const summaries = await storage.getAllSummaries();
+      await this.runTransition(async () => {
+        const summaries = await storage.getAllSummaries();
 
-      if (summaries.length === 0) {
-        // No boards saved in storage — start cleanly at the board picker
-        sceneStore.loadEntities([]);
-        canvasStore.setCamera({ scale: 1.0, positionX: 0, positionY: 0 });
-        rulerEngine.reset(0, 0, 0, false);
-        historyManager.clear();
-        selectionStore.clearSelection();
-        inkingStore.resetToDefaults();
-        localStorage.removeItem(LAST_ACTIVE_KEY);
-        this.setState({
-          boards: [],
-          activeBoardId: null,
-          isLoading: false,
-          currentView: 'gallery',
-        });
-      } else {
+        if (summaries.length === 0) {
+          // No boards saved in storage — start cleanly at the board picker
+          sceneStore.loadEntities([]);
+          canvasStore.setCamera({ scale: 1.0, positionX: 0, positionY: 0 });
+          rulerEngine.reset(0, 0, 0, false);
+          historyManager.clear();
+          selectionStore.clearSelection();
+          inkingStore.resetToDefaults();
+          localStorage.removeItem(LAST_ACTIVE_KEY);
+          this.setState({
+            boards: [],
+            activeBoardId: null,
+            isLoading: false,
+            currentView: 'gallery',
+          });
+          return;
+        }
+
         // Boards exist — preload target record in background
         const lastActiveId = localStorage.getItem(LAST_ACTIVE_KEY);
         const targetId =
@@ -374,7 +766,7 @@ class BoardStore {
           isLoading: false,
           currentView: 'gallery', // Always start at Whiteboard Picker
         });
-      }
+      });
     } catch (err) {
       console.error('[BoardStore] Initialization error:', err);
       this.setState({ isLoading: false });
@@ -426,46 +818,53 @@ class BoardStore {
     const title = customTitle || 'Untitled whiteboard';
     const now = new Date().toISOString();
 
-    // Pristine board initialization (Milestone 18.1)
-    sceneStore.loadEntities([]);
-    canvasStore.setBoardTitle(title);
-    canvasStore.setCamera({ scale: 1.0, positionX: 0, positionY: 0 });
-    rulerEngine.reset(0, 0, 0, false);
-    historyManager.clear();
-    selectionStore.clearSelection();
-    inkingStore.resetToDefaults();
+    await this.runTransition(async () => {
+      // Pristine board initialization (Milestone 18.1)
+      sceneStore.loadEntities([]);
+      canvasStore.setBoardTitle(title);
+      canvasStore.setCamera({ scale: 1.0, positionX: 0, positionY: 0 });
+      rulerEngine.reset(0, 0, 0, false);
+      historyManager.clear();
+      selectionStore.clearSelection();
+      inkingStore.resetToDefaults();
 
-    const emptyThumbnail = await ExportEngine.generateThumbnail([]);
+      let emptyThumbnail = '';
+      try {
+        emptyThumbnail = await ExportEngine.generateThumbnail([]);
+      } catch (err) {
+        console.warn('[BoardStore] Empty board thumbnail failed:', err);
+      }
 
-    const newBoard: BoardRecord = {
-      id: newId,
-      title,
-      thumbnailDataUrl: emptyThumbnail,
-      createdAt: now,
-      updatedAt: now,
-      canvasData: {
-        entities: [],
-        gridPattern: canvasStore.getState().gridPattern,
-        camera: { scale: 1.0, positionX: 0, positionY: 0 },
-        ruler: { x: 0, y: 0, angle: 0, isVisible: false },
-      },
-    };
+      const newBoard: BoardRecord = {
+        id: newId,
+        title,
+        thumbnailDataUrl: emptyThumbnail,
+        createdAt: now,
+        updatedAt: now,
+        canvasData: {
+          entities: [],
+          gridPattern: canvasStore.getState().gridPattern,
+          camera: { scale: 1.0, positionX: 0, positionY: 0 },
+          ruler: { x: 0, y: 0, angle: 0, isVisible: false },
+        },
+      };
 
-    await storage.saveBoard(newBoard);
-    localStorage.setItem(LAST_ACTIVE_KEY, newId);
+      await storage.saveBoard(newBoard);
+      localStorage.setItem(LAST_ACTIVE_KEY, newId);
 
-    const newSummary: BoardSummary = {
-      id: newId,
-      title,
-      thumbnailDataUrl: emptyThumbnail,
-      createdAt: now,
-      updatedAt: now,
-    };
+      const newSummary: BoardSummary = {
+        id: newId,
+        title,
+        thumbnailDataUrl: emptyThumbnail,
+        createdAt: now,
+        updatedAt: now,
+      };
 
-    this.setState({
-      boards: [newSummary, ...this.state.boards],
-      activeBoardId: newId,
-      currentView: 'board',
+      this.setState({
+        boards: [newSummary, ...this.state.boards],
+        activeBoardId: newId,
+        currentView: 'board',
+      });
     });
 
     return newId;
@@ -478,60 +877,68 @@ class BoardStore {
     await this.flushSave();
 
     const newId = this.generateId();
-    const entities = canvasData?.entities || [];
-    const thumbnail = await ExportEngine.generateThumbnail(entities);
-    const now = new Date().toISOString();
-    const boardTitle = title || 'Imported Whiteboard';
 
-    const camera = canvasData?.camera || { scale: 1.0, positionX: 0, positionY: 0 };
-    const ruler = canvasData?.ruler || { x: 0, y: 0, angle: 0, isVisible: false };
+    await this.runTransition(async () => {
+      const entities = canvasData?.entities || [];
+      let thumbnail = '';
+      try {
+        thumbnail = await ExportEngine.generateThumbnail(entities);
+      } catch (err) {
+        console.warn('[BoardStore] Import thumbnail failed:', err);
+      }
+      const now = new Date().toISOString();
+      const boardTitle = title || 'Imported Whiteboard';
 
-    const record: BoardRecord = {
-      id: newId,
-      title: boardTitle,
-      thumbnailDataUrl: thumbnail,
-      createdAt: now,
-      updatedAt: now,
-      canvasData: {
-        entities,
-        gridPattern: canvasData?.gridPattern || 'Dot',
-        camera,
-        ruler,
-      },
-    };
+      const camera = canvasData?.camera || { scale: 1.0, positionX: 0, positionY: 0 };
+      const ruler = canvasData?.ruler || { x: 0, y: 0, angle: 0, isVisible: false };
 
-    await storage.saveBoard(record);
-    localStorage.setItem(LAST_ACTIVE_KEY, newId);
+      const record: BoardRecord = {
+        id: newId,
+        title: boardTitle,
+        thumbnailDataUrl: thumbnail,
+        createdAt: now,
+        updatedAt: now,
+        canvasData: {
+          entities,
+          gridPattern: canvasData?.gridPattern || 'Dot',
+          camera,
+          ruler,
+        },
+      };
 
-    const summary: BoardSummary = {
-      id: newId,
-      title: boardTitle,
-      thumbnailDataUrl: thumbnail,
-      createdAt: now,
-      updatedAt: now,
-    };
+      await storage.saveBoard(record);
+      localStorage.setItem(LAST_ACTIVE_KEY, newId);
 
-    sceneStore.loadEntities(entities);
-    canvasStore.setBoardTitle(boardTitle);
-    if (record.canvasData.gridPattern) {
-      canvasStore.setGridPattern(record.canvasData.gridPattern);
-    }
-    canvasStore.setCamera(camera);
-    if (canvasData?.ruler) {
-      rulerEngine.restoreState(canvasData.ruler);
-    } else {
-      rulerEngine.reset(0, 0, 0, false);
-    }
+      const summary: BoardSummary = {
+        id: newId,
+        title: boardTitle,
+        thumbnailDataUrl: thumbnail,
+        createdAt: now,
+        updatedAt: now,
+      };
 
-    historyManager.clear();
-    selectionStore.clearSelection();
-    inkingStore.selectTool('Select');
-    inkingStore.closePopover();
+      sceneStore.loadEntities(entities);
+      canvasStore.setBoardTitle(boardTitle);
+      if (record.canvasData.gridPattern) {
+        canvasStore.setGridPattern(record.canvasData.gridPattern);
+      }
+      canvasStore.setCamera(camera);
+      if (canvasData?.ruler) {
+        rulerEngine.restoreState(canvasData.ruler);
+      } else {
+        rulerEngine.reset(0, 0, 0, false);
+      }
 
-    this.setState({
-      boards: [summary, ...this.state.boards],
-      activeBoardId: newId,
-      currentView: 'board',
+      historyManager.clear();
+      selectionStore.clearSelection();
+      inkingStore.selectTool('Select');
+      inkingStore.closePopover();
+
+      this.setState({
+        boards: [summary, ...this.state.boards],
+        activeBoardId: newId,
+        currentView: 'board',
+      });
     });
 
     return newId;
@@ -554,38 +961,40 @@ class BoardStore {
       return;
     }
 
-    // Isolate per-board canvas state (Milestone 18.2)
-    selectionStore.clearSelection();
-    historyManager.clear();
-    inkingStore.closePopover();
-    inkingStore.selectTool('Select');
+    await this.runTransition(async () => {
+      // Isolate per-board canvas state (Milestone 18.2)
+      selectionStore.clearSelection();
+      historyManager.clear();
+      inkingStore.closePopover();
+      inkingStore.selectTool('Select');
 
-    // Load board contents
-    sceneStore.loadEntities(record.canvasData.entities || []);
-    canvasStore.setBoardTitle(record.title);
-    if (record.canvasData.gridPattern) {
-      canvasStore.setGridPattern(record.canvasData.gridPattern);
-    }
+      // Load board contents
+      sceneStore.loadEntities(record.canvasData.entities || []);
+      canvasStore.setBoardTitle(record.title);
+      if (record.canvasData.gridPattern) {
+        canvasStore.setGridPattern(record.canvasData.gridPattern);
+      }
 
-    // Restore isolated camera matrix
-    if (record.canvasData.camera) {
-      canvasStore.setCamera(record.canvasData.camera);
-    } else {
-      canvasStore.setCamera({ scale: 1.0, positionX: 0, positionY: 0 });
-    }
+      // Restore isolated camera matrix
+      if (record.canvasData.camera) {
+        canvasStore.setCamera(record.canvasData.camera);
+      } else {
+        canvasStore.setCamera({ scale: 1.0, positionX: 0, positionY: 0 });
+      }
 
-    // Restore isolated ruler state
-    if (record.canvasData.ruler) {
-      rulerEngine.restoreState(record.canvasData.ruler);
-    } else {
-      rulerEngine.reset(0, 0, 0, false);
-    }
+      // Restore isolated ruler state
+      if (record.canvasData.ruler) {
+        rulerEngine.restoreState(record.canvasData.ruler);
+      } else {
+        rulerEngine.reset(0, 0, 0, false);
+      }
 
-    localStorage.setItem(LAST_ACTIVE_KEY, id);
+      localStorage.setItem(LAST_ACTIVE_KEY, id);
 
-    this.setState({
-      activeBoardId: id,
-      currentView: 'board',
+      this.setState({
+        activeBoardId: id,
+        currentView: 'board',
+      });
     });
   }
 
@@ -629,7 +1038,12 @@ class BoardStore {
       id: `${ent.id}_copy_${Math.random().toString(36).substring(2, 6)}`,
     }));
 
-    const clonedThumbnail = await ExportEngine.generateThumbnail(clonedEntities);
+    let clonedThumbnail = '';
+    try {
+      clonedThumbnail = await ExportEngine.generateThumbnail(clonedEntities);
+    } catch (err) {
+      console.warn('[BoardStore] Duplicate thumbnail failed:', err);
+    }
 
     const duplicatedRecord: BoardRecord = {
       id: newId,
@@ -670,94 +1084,139 @@ class BoardStore {
    * Deletes a whiteboard by ID
    */
   public async deleteBoard(id: string): Promise<void> {
-    await storage.deleteBoard(id);
+    // A pending debounce must never re-save the board we are deleting.
+    this.cancelAutoSaveTimer();
+    this.inFlightDeletedIds.add(id);
 
-    const remaining = this.state.boards.filter((b) => b.id !== id);
-    const wasActive = this.state.activeBoardId === id;
-    const isGallery = this.state.currentView === 'gallery';
+    try {
+      await storage.deleteBoard(id);
 
-    if (remaining.length === 0) {
-      // No boards left — clear canvas state and stay in (or return to) board picker gallery
-      sceneStore.loadEntities([]);
-      canvasStore.setBoardTitle('Untitled whiteboard');
-      canvasStore.setCamera({ scale: 1.0, positionX: 0, positionY: 0 });
-      rulerEngine.reset(0, 0, 0, false);
-      historyManager.clear();
-      selectionStore.clearSelection();
-      inkingStore.resetToDefaults();
-      localStorage.removeItem(LAST_ACTIVE_KEY);
+      const remaining = this.state.boards.filter((b) => b.id !== id);
+      const wasActive = this.state.activeBoardId === id;
+      const isGallery = this.state.currentView === 'gallery';
 
-      this.setState({
-        boards: [],
-        activeBoardId: null,
-        currentView: 'gallery',
-      });
-      return;
-    }
+      if (remaining.length === 0) {
+        // No boards left — clear canvas state and stay in (or return to) board picker gallery
+        await this.runTransition(async () => {
+          sceneStore.loadEntities([]);
+          canvasStore.setBoardTitle('Untitled whiteboard');
+          canvasStore.setCamera({ scale: 1.0, positionX: 0, positionY: 0 });
+          rulerEngine.reset(0, 0, 0, false);
+          historyManager.clear();
+          selectionStore.clearSelection();
+          inkingStore.resetToDefaults();
+          localStorage.removeItem(LAST_ACTIVE_KEY);
 
-    // Remaining boards exist
-    if (isGallery) {
-      // Stay in gallery; if the deleted board was active, point activeBoardId to the first remaining
-      const newActiveId = wasActive ? remaining[0].id : this.state.activeBoardId;
-      if (wasActive && newActiveId) {
-        localStorage.setItem(LAST_ACTIVE_KEY, newActiveId);
+          this.setState({
+            boards: [],
+            activeBoardId: null,
+            currentView: 'gallery',
+          });
+        });
+        return;
       }
-      this.setState({
-        boards: remaining,
-        activeBoardId: newActiveId,
-        currentView: 'gallery',
-      });
-    } else {
-      // In 'board' view: switch to next available board
-      if (wasActive) {
-        this.setState({ boards: remaining });
-        await this.openBoard(remaining[0].id);
+
+      // Remaining boards exist
+      if (isGallery) {
+        // Stay in gallery; if the deleted board was active, point activeBoardId to the first remaining
+        const newActiveId = wasActive ? remaining[0].id : this.state.activeBoardId;
+        if (wasActive && newActiveId) {
+          localStorage.setItem(LAST_ACTIVE_KEY, newActiveId);
+        }
+        this.setState({
+          boards: remaining,
+          activeBoardId: newActiveId,
+          currentView: 'gallery',
+        });
       } else {
-        this.setState({ boards: remaining });
+        // In 'board' view: switch to next available board
+        if (wasActive) {
+          this.setState({ boards: remaining });
+          await this.openBoard(remaining[0].id);
+        } else {
+          this.setState({ boards: remaining });
+        }
       }
+    } finally {
+      // The board is fully gone once every pending flush has observed the guard.
+      this.inFlightDeletedIds.delete(id);
     }
   }
 
   /**
-   * Immediately saves the currently active board to storage
+   * Immediately saves the currently active board to storage.
+   * Calls are serialized so overlapping saves cannot interleave or resurrect data.
    */
-  public async flushSave(): Promise<void> {
-    if (!this.state.activeBoardId) return;
-    if (this.autoSaveTimer) {
-      clearTimeout(this.autoSaveTimer);
-      this.autoSaveTimer = null;
-    }
+  public flushSave(): Promise<void> {
+    // An explicit flush supersedes any debounced save that is still pending.
+    this.cancelAutoSaveTimer();
+    const snapshot = this.captureSnapshot();
+    const task = this.saveQueue.then(() => this.performFlushSave(snapshot));
+    // Keep the chain alive even if a single save fails.
+    this.saveQueue = task.catch((err) => {
+      console.error('[BoardStore] Save queue error:', err);
+    });
+    return this.saveQueue;
+  }
 
+  private captureSnapshot(): SaveSnapshot | null {
     const boardId = this.state.activeBoardId;
-    const title = canvasStore.getState().boardTitle || 'Untitled whiteboard';
-    const entities = sceneStore.serializeEntities();
-    const currentCamera = canvasStore.getState().camera;
+    if (!boardId || this.inFlightDeletedIds.has(boardId)) return null;
+
     const currentRuler = rulerEngine.getState();
-    const rulerData: BoardRulerData = {
-      x: currentRuler.x,
-      y: currentRuler.y,
-      angle: currentRuler.angle,
-      isVisible: currentRuler.isActive,
+    const camera = canvasStore.getState().camera;
+    return {
+      boardId,
+      title: canvasStore.getState().boardTitle || 'Untitled whiteboard',
+      entities: sceneStore.serializeEntities(),
+      gridPattern: canvasStore.getState().gridPattern,
+      camera: { ...camera },
+      ruler: {
+        x: currentRuler.x,
+        y: currentRuler.y,
+        angle: currentRuler.angle,
+        isVisible: currentRuler.isActive,
+      },
+      capturedAt: new Date().toISOString(),
     };
-    const now = new Date().toISOString();
+  }
+
+  private async performFlushSave(snapshot: SaveSnapshot | null): Promise<void> {
+    if (!snapshot) return;
+    const { boardId } = snapshot;
+    if (this.inFlightDeletedIds.has(boardId)) return;
+    if (this.state.activeBoardId !== boardId) return;
 
     this.setState({ isSaving: true });
 
     try {
-      const thumbnail = await ExportEngine.generateThumbnail(entities);
+      let thumbnail = '';
+      try {
+        thumbnail = await ExportEngine.generateThumbnail(snapshot.entities);
+      } catch (err) {
+        console.warn('[BoardStore] Thumbnail generation failed, saving without it:', err);
+        thumbnail = '';
+      }
+
+      // The board may have been deleted or swapped while the thumbnail was generated.
+      if (this.inFlightDeletedIds.has(boardId)) return;
+      if (this.state.activeBoardId !== boardId) return;
+
       const existing = await storage.getBoard(boardId);
+      if (this.inFlightDeletedIds.has(boardId)) return;
+      if (this.state.activeBoardId !== boardId) return;
 
       const record: BoardRecord = {
         id: boardId,
-        title,
-        thumbnailDataUrl: thumbnail,
-        createdAt: existing?.createdAt || now,
-        updatedAt: now,
+        title: snapshot.title,
+        thumbnailDataUrl: thumbnail || existing?.thumbnailDataUrl || '',
+        createdAt: existing?.createdAt || snapshot.capturedAt,
+        updatedAt: snapshot.capturedAt,
         canvasData: {
-          entities,
-          gridPattern: canvasStore.getState().gridPattern,
-          camera: currentCamera,
-          ruler: rulerData,
+          entities: snapshot.entities,
+          gridPattern: snapshot.gridPattern,
+          camera: snapshot.camera,
+          ruler: snapshot.ruler,
         },
       };
 
@@ -765,22 +1224,25 @@ class BoardStore {
 
       const updatedBoards = this.state.boards.map((b) =>
         b.id === boardId
-          ? { ...b, title, thumbnailDataUrl: thumbnail, updatedAt: now }
+          ? {
+              ...b,
+              title: snapshot.title,
+              thumbnailDataUrl: record.thumbnailDataUrl,
+              updatedAt: record.updatedAt,
+            }
           : b
       );
 
       // Re-sort boards so most recently updated is first
-      updatedBoards.sort(
-        (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-      );
+      updatedBoards.sort((a, b) => toTime(b.updatedAt) - toTime(a.updatedAt));
 
       this.setState({
         boards: updatedBoards,
-        isSaving: false,
         lastSavedAt: Date.now(),
       });
     } catch (err) {
       console.error('[BoardStore] Failed to flush save:', err);
+    } finally {
       this.setState({ isSaving: false });
     }
   }
@@ -789,6 +1251,7 @@ class BoardStore {
    * Schedules debounced auto-save (1200ms) on user inking or entity modification
    */
   public scheduleAutoSave() {
+    if (this.isTransitioning) return;
     if (this.state.currentView !== 'board' || !this.state.activeBoardId) return;
 
     if (this.autoSaveTimer) {
@@ -796,6 +1259,7 @@ class BoardStore {
     }
 
     this.autoSaveTimer = setTimeout(() => {
+      this.autoSaveTimer = null;
       this.flushSave().catch((err) =>
         console.error('[BoardStore] Auto-save failed:', err)
       );
@@ -832,38 +1296,60 @@ class BoardStore {
     // Save before window unload
     if (typeof window !== 'undefined') {
       window.addEventListener('beforeunload', () => {
-        if (this.state.activeBoardId && this.state.currentView === 'board') {
-          // Synchronous fallback save to localStorage
+        if (
+          !this.state.activeBoardId ||
+          this.state.currentView !== 'board' ||
+          this.inFlightDeletedIds.has(this.state.activeBoardId)
+        ) {
+          return;
+        }
+
+        try {
+          const id = this.state.activeBoardId;
+          const now = new Date().toISOString();
+          const entities = sceneStore.serializeEntities();
+          const currentCamera = canvasStore.getState().camera;
+          const currentRuler = rulerEngine.getState();
+          const raw = localStorage.getItem(LOCALSTORAGE_PREFIX + id);
+          const base = raw ? JSON.parse(raw) : { createdAt: now, thumbnailDataUrl: '' };
+
+          const record: BoardRecord = {
+            id,
+            title: canvasStore.getState().boardTitle || 'Untitled whiteboard',
+            thumbnailDataUrl: base.thumbnailDataUrl || '',
+            createdAt: base.createdAt || now,
+            updatedAt: now,
+            canvasData: {
+              entities,
+              gridPattern: canvasStore.getState().gridPattern,
+              camera: currentCamera,
+              ruler: {
+                x: currentRuler.x,
+                y: currentRuler.y,
+                angle: currentRuler.angle,
+                isVisible: currentRuler.isActive,
+              },
+            },
+          };
+
+          // Electron: synchronous IPC write is atomic and quota-free.
           try {
-            const id = this.state.activeBoardId;
-            const entities = sceneStore.serializeEntities();
-            const currentCamera = canvasStore.getState().camera;
-            const currentRuler = rulerEngine.getState();
-            const raw = localStorage.getItem(LOCALSTORAGE_PREFIX + id);
-            const base = raw ? JSON.parse(raw) : { createdAt: new Date().toISOString() };
-            localStorage.setItem(
-              LOCALSTORAGE_PREFIX + id,
-              JSON.stringify({
-                ...base,
-                id,
-                title: canvasStore.getState().boardTitle,
-                updatedAt: new Date().toISOString(),
-                canvasData: {
-                  entities,
-                  gridPattern: canvasStore.getState().gridPattern,
-                  camera: currentCamera,
-                  ruler: {
-                    x: currentRuler.x,
-                    y: currentRuler.y,
-                    angle: currentRuler.angle,
-                    isVisible: currentRuler.isActive,
-                  },
-                },
-              })
-            );
-          } catch {
-            // Best effort
+            window.electronAPI?.saveBoardSync?.(record);
+          } catch (err) {
+            console.warn('[BoardStore] Synchronous Electron save failed:', err);
           }
+
+          // Browser/localStorage: keep both the record and the id list in sync so
+          // the board is not orphaned during the next reconciliation.
+          localStorage.setItem(LOCALSTORAGE_PREFIX + id, JSON.stringify(record));
+          const idsRaw = localStorage.getItem(LOCALSTORAGE_LIST_KEY);
+          const ids: string[] = idsRaw ? JSON.parse(idsRaw) : [];
+          if (!ids.includes(id)) {
+            ids.push(id);
+            localStorage.setItem(LOCALSTORAGE_LIST_KEY, JSON.stringify(ids));
+          }
+        } catch {
+          // Best effort during unload; Electron already received the sync save.
         }
       });
     }

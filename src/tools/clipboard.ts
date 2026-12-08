@@ -40,6 +40,37 @@ let inMemoryClipboardBuffer: CanvasEntity[] | null = null;
 // Cumulative offset tracker for consecutive Ctrl+V pastes
 let consecutivePasteStep = 1;
 
+// Tracks whether the most recent canvas copy actually reached the system clipboard.
+let lastSystemClipboardWriteOk = false;
+
+// Snapshot of pre-existing clipboard text captured when a canvas copy write failed,
+// so stale text is not mistaken for a brand-new external copy.
+let lastKnownForeignTextOnFailedWrite: string | null = null;
+
+interface SystemClipboardSnapshot {
+  text: string | null;
+  imageDataUrl: string | null;
+  imageMime: string | null;
+  imageBlob: Blob | null;
+  fileName: string | null;
+}
+
+const EMPTY_CLIPBOARD: SystemClipboardSnapshot = {
+  text: null,
+  imageDataUrl: null,
+  imageMime: null,
+  imageBlob: null,
+  fileName: null,
+};
+
+function getElectronAPI(): Window['electronAPI'] {
+  return typeof window !== 'undefined' ? window.electronAPI : undefined;
+}
+
+function cloneEntities(entities: CanvasEntity[]): CanvasEntity[] {
+  return JSON.parse(JSON.stringify(entities)) as CanvasEntity[];
+}
+
 /**
  * Serializes an array of canvas entities into the standard Open Whiteboard clipboard format.
  */
@@ -78,6 +109,81 @@ export function parseClipboardPayload(text: string): WhiteboardClipboardPayload 
 }
 
 /**
+ * Reads the live system clipboard through Electron IPC first (no permission prompts),
+ * then through the W3C async clipboard API in the browser.
+ */
+async function readSystemClipboard(): Promise<SystemClipboardSnapshot> {
+  const snapshot: SystemClipboardSnapshot = { ...EMPTY_CLIPBOARD };
+  const api = getElectronAPI();
+
+  if (api?.readClipboard) {
+    try {
+      const result = await api.readClipboard();
+      if (result) {
+        if (typeof result.text === 'string') snapshot.text = result.text;
+        if (result.imageDataUrl) {
+          snapshot.imageDataUrl = result.imageDataUrl;
+          snapshot.imageMime = result.imageMime || 'image/png';
+        }
+        if (result.fileName) snapshot.fileName = result.fileName;
+      }
+    } catch (err) {
+      console.warn('[Clipboard] Electron clipboard read failed:', err);
+    }
+    return snapshot;
+  }
+
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.read) {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imageType = item.types.find((type) => type.startsWith('image/'));
+        if (imageType) {
+          snapshot.imageBlob = await item.getType(imageType);
+          snapshot.imageMime = imageType;
+          break;
+        }
+      }
+    }
+  } catch (err) {
+    // Permission denied / unsupported clipboard payload types
+  }
+
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+      snapshot.text = await navigator.clipboard.readText();
+    }
+  } catch (err) {
+    // Permission denied / not focused
+  }
+
+  return snapshot;
+}
+
+/**
+ * Detects external plain text that should supersede an in-memory canvas copy.
+ */
+function isFreshExternalText(text: string | null): boolean {
+  const trimmed = (text ?? '').trim();
+  if (trimmed.length === 0) return false;
+  if (parseClipboardPayload(trimmed)) return false;
+  if (lastSystemClipboardWriteOk) return true;
+  if (lastKnownForeignTextOnFailedWrite !== null) {
+    return trimmed !== lastKnownForeignTextOnFailedWrite.trim();
+  }
+  return true;
+}
+
+/**
+ * Resets the internal fallback buffer so stale canvas copies never shadow
+ * freshly copied external images or text.
+ */
+export function clearInMemoryClipboardBuffer(): void {
+  inMemoryClipboardBuffer = null;
+  consecutivePasteStep = 1;
+}
+
+/**
  * Copies the provided entities to both system clipboard and in-memory buffer.
  */
 export async function copyEntitiesToClipboard(entities: CanvasEntity[]): Promise<boolean> {
@@ -87,18 +193,47 @@ export async function copyEntitiesToClipboard(entities: CanvasEntity[]): Promise
   consecutivePasteStep = 1;
 
   // Always update in-memory buffer
-  inMemoryClipboardBuffer = JSON.parse(JSON.stringify(entities));
+  inMemoryClipboardBuffer = cloneEntities(entities);
 
   const jsonString = serializeEntitiesToClipboard(entities);
+  let wroteToSystemClipboard = false;
 
-  // Attempt to write to system clipboard
-  try {
-    if (navigator?.clipboard?.writeText) {
-      await navigator.clipboard.writeText(jsonString);
-      return true;
+  // Prefer Electron's main-process clipboard: it works regardless of renderer focus.
+  const api = getElectronAPI();
+  if (api?.writeClipboardText) {
+    try {
+      const ok = await api.writeClipboardText(jsonString);
+      wroteToSystemClipboard = ok !== false;
+    } catch (err) {
+      console.warn('[Clipboard] Electron clipboard write unavailable:', err);
     }
-  } catch (err) {
-    console.warn('[Clipboard] System clipboard writeText unavailable or permission denied:', err);
+  }
+
+  if (!wroteToSystemClipboard) {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(jsonString);
+        wroteToSystemClipboard = true;
+      }
+    } catch (err) {
+      console.warn('[Clipboard] System clipboard writeText unavailable or permission denied:', err);
+    }
+  }
+
+  lastSystemClipboardWriteOk = wroteToSystemClipboard;
+
+  if (wroteToSystemClipboard) {
+    lastKnownForeignTextOnFailedWrite = null;
+  } else {
+    // Remember what was already on the clipboard so old text is not treated as fresh.
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+        const previousText = await navigator.clipboard.readText();
+        lastKnownForeignTextOnFailedWrite = typeof previousText === 'string' ? previousText : '';
+      }
+    } catch {
+      // Clipboard read unavailable — leave the snapshot unset.
+    }
   }
 
   return true;
@@ -114,25 +249,33 @@ export async function copySelectedToClipboard(): Promise<boolean> {
 }
 
 /**
- * Reads Open Whiteboard entities from system clipboard or in-memory fallback.
+ * Reads Open Whiteboard entities from the live system clipboard.
+ * Returns `null` when the clipboard now holds an external image/text (the stale
+ * in-memory buffer is invalidated) and only falls back to the memory buffer when
+ * the system clipboard is empty/unavailable.
  */
 export async function getClipboardEntities(): Promise<CanvasEntity[] | null> {
-  // 1. Try reading from system clipboard
-  try {
-    if (navigator?.clipboard?.readText) {
-      const text = await navigator.clipboard.readText();
-      const payload = parseClipboardPayload(text);
-      if (payload && payload.entities && payload.entities.length > 0) {
-        return payload.entities;
-      }
-    }
-  } catch (err) {
-    // Permission denied or not focused
+  const systemClipboard = await readSystemClipboard();
+  const systemText = systemClipboard.text ?? '';
+
+  const payload = parseClipboardPayload(systemText);
+  if (payload && payload.entities && payload.entities.length > 0) {
+    return cloneEntities(payload.entities);
   }
 
-  // 2. Fall back to in-memory buffer
+  if (systemClipboard.imageDataUrl || systemClipboard.imageBlob) {
+    // External image supersedes any copied pen strokes.
+    clearInMemoryClipboardBuffer();
+    return null;
+  }
+
+  if (isFreshExternalText(systemText)) {
+    clearInMemoryClipboardBuffer();
+    return null;
+  }
+
   if (inMemoryClipboardBuffer && inMemoryClipboardBuffer.length > 0) {
-    return JSON.parse(JSON.stringify(inMemoryClipboardBuffer));
+    return cloneEntities(inMemoryClipboardBuffer);
   }
 
   return null;
@@ -233,6 +376,119 @@ export function pasteEntities(
   return newIds;
 }
 
+function loadClipboardImage(dataUrl: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    if (!dataUrl) {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      img.onload = null;
+      img.onerror = null;
+      resolve(null);
+    }, 5000);
+
+    img.onload = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(img);
+    };
+    img.onerror = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = dataUrl;
+  });
+}
+
+function getViewportCenter(worldPos?: { x: number; y: number }): { x: number; y: number } {
+  if (worldPos) return worldPos;
+  const camera = canvasStore.getState().camera;
+  const viewportEl =
+    typeof document !== 'undefined' ? document.querySelector('.whiteboard-canvas-viewport') : null;
+  const rect = viewportEl?.getBoundingClientRect();
+  const screenCenter = {
+    x: rect
+      ? rect.left + rect.width / 2
+      : typeof window !== 'undefined'
+        ? window.innerWidth / 2
+        : 500,
+    y: rect
+      ? rect.top + rect.height / 2
+      : typeof window !== 'undefined'
+        ? window.innerHeight / 2
+        : 400,
+  };
+  return screenToWorld(screenCenter, camera, rect);
+}
+
+/**
+ * Inserts an image data URL as a centered ImageEntity (shared by blob and
+ * Electron/native clipboard image paste paths).
+ */
+export async function pasteImageDataUrl(
+  dataUrl: string,
+  fileName?: string,
+  worldPos?: { x: number; y: number }
+): Promise<string | null> {
+  const img = await loadClipboardImage(dataUrl);
+  if (!img) return null;
+
+  let w = img.naturalWidth || 360;
+  let h = img.naturalHeight || 270;
+  const maxDim = 480;
+  if (w > maxDim || h > maxDim) {
+    if (w > h) {
+      h = Math.round((h * maxDim) / w);
+      w = maxDim;
+    } else {
+      w = Math.round((w * maxDim) / h);
+      h = maxDim;
+    }
+  }
+
+  const center = getViewportCenter(worldPos);
+  const timestamp = Date.now();
+  const id = `image_paste_${timestamp}_${Math.random().toString(36).slice(2, 6)}`;
+  const x = Math.round(center.x - w / 2);
+  const y = Math.round(center.y - h / 2);
+
+  const imageEntity: ImageEntity = {
+    id,
+    type: 'image',
+    x,
+    y,
+    width: w,
+    height: h,
+    src: dataUrl,
+    isLockedToBackground: false,
+    isLocked: false,
+    fileName: fileName || 'Pasted Image',
+    zIndex: 100,
+    bounds: {
+      minX: x,
+      minY: y,
+      maxX: x + w,
+      maxY: y + h,
+    },
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+
+  historyManager.inUndoGroup('Paste Image', () => {
+    sceneStore.addEntity(imageEntity, true);
+  });
+  selectionStore.select(id);
+  return id;
+}
+
 /**
  * Pastes an image Blob into the scene, centering it in the active camera viewport,
  * records in Undo/Redo history, and selects the new Image entity.
@@ -241,76 +497,20 @@ export async function pasteImageBlob(
   blob: Blob,
   worldPos?: { x: number; y: number }
 ): Promise<string | null> {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result as string;
-      const img = new Image();
-      img.onload = () => {
-        let w = img.naturalWidth || 360;
-        let h = img.naturalHeight || 270;
-        const maxDim = 480;
-        if (w > maxDim || h > maxDim) {
-          if (w > h) {
-            h = Math.round((h * maxDim) / w);
-            w = maxDim;
-          } else {
-            w = Math.round((w * maxDim) / h);
-            h = maxDim;
-          }
-        }
-
-        let center = worldPos;
-        if (!center) {
-          const camera = canvasStore.getState().camera;
-          const viewportEl = typeof document !== 'undefined' ? document.querySelector('.whiteboard-canvas-viewport') : null;
-          const rect = viewportEl?.getBoundingClientRect();
-          const screenCenter = {
-            x: rect ? rect.left + rect.width / 2 : (typeof window !== 'undefined' ? window.innerWidth / 2 : 500),
-            y: rect ? rect.top + rect.height / 2 : (typeof window !== 'undefined' ? window.innerHeight / 2 : 400),
-          };
-          center = screenToWorld(screenCenter, camera, rect);
-        }
-
-        const timestamp = Date.now();
-        const id = `image_paste_${timestamp}_${Math.random().toString(36).slice(2, 6)}`;
-        const x = Math.round(center.x - w / 2);
-        const y = Math.round(center.y - h / 2);
-
-        const imageEntity: ImageEntity = {
-          id,
-          type: 'image',
-          x,
-          y,
-          width: w,
-          height: h,
-          src: dataUrl,
-          isLockedToBackground: false,
-          isLocked: false,
-          fileName: 'Pasted Image',
-          zIndex: 100,
-          bounds: {
-            minX: x,
-            minY: y,
-            maxX: x + w,
-            maxY: y + h,
-          },
-          createdAt: timestamp,
-          updatedAt: timestamp,
-        };
-
-        historyManager.inUndoGroup('Paste Image', () => {
-          sceneStore.addEntity(imageEntity, true);
-        });
-        selectionStore.select(id);
-        resolve(id);
-      };
-      img.onerror = () => resolve(null);
-      img.src = dataUrl;
-    };
-    reader.onerror = () => resolve(null);
-    reader.readAsDataURL(blob);
+  const dataUrl = await new Promise<string | null>((resolve) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = (event) => resolve((event.target?.result as string) || null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    } catch {
+      resolve(null);
+    }
   });
+
+  if (!dataUrl) return null;
+  const fileName = typeof File !== 'undefined' && blob instanceof File ? blob.name : undefined;
+  return pasteImageDataUrl(dataUrl, fileName, worldPos);
 }
 
 /**
@@ -320,17 +520,7 @@ export function pastePlainText(
   text: string,
   worldPos?: { x: number; y: number }
 ): string {
-  let center = worldPos;
-  if (!center) {
-    const camera = canvasStore.getState().camera;
-    const viewportEl = typeof document !== 'undefined' ? document.querySelector('.whiteboard-canvas-viewport') : null;
-    const rect = viewportEl?.getBoundingClientRect();
-    const screenCenter = {
-      x: rect ? rect.left + rect.width / 2 : (typeof window !== 'undefined' ? window.innerWidth / 2 : 500),
-      y: rect ? rect.top + rect.height / 2 : (typeof window !== 'undefined' ? window.innerHeight / 2 : 400),
-    };
-    center = screenToWorld(screenCenter, camera, rect);
-  }
+  const center = getViewportCenter(worldPos);
 
   const timestamp = Date.now();
   const id = `text_paste_${timestamp}_${Math.random().toString(36).slice(2, 6)}`;
@@ -368,57 +558,55 @@ export function pastePlainText(
 }
 
 /**
- * Universal paste orchestrator:
- * 1. Checks serialized canvas entities (system clipboard or in-memory fallback).
- * 2. Checks image blobs from system clipboard.
- * 3. Checks external text string from system clipboard.
+ * Universal paste orchestrator (system clipboard first):
+ * 1. Whiteboard entity JSON  -> pasteEntities
+ * 2. Image (`image/*`)       -> invalidate memory buffer, paste image (image wins over text)
+ * 3. Fresh external text     -> invalidate memory buffer, pastePlainText
+ * 4. In-memory fallback      -> only when no JSON, image, or fresh external text exists
  */
 export async function executeUniversalPaste(): Promise<boolean> {
-  // 1. Try serialized entities
-  try {
-    const entities = await getClipboardEntities();
-    if (entities && entities.length > 0) {
-      pasteEntities(entities);
-      return true;
-    }
-  } catch (err) {
-    console.warn('[Clipboard] Failed reading entities:', err);
+  const systemClipboard = await readSystemClipboard();
+  const systemText = systemClipboard.text ?? '';
+
+  // 1. Serialized whiteboard entities
+  const payload = parseClipboardPayload(systemText);
+  if (payload && payload.entities && payload.entities.length > 0) {
+    pasteEntities(payload.entities);
+    return true;
   }
 
-  // 2. Try image blobs in navigator.clipboard
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.read) {
-    try {
-      const items = await navigator.clipboard.read();
-      for (const item of items) {
-        const imageType = item.types.find((t) => t.startsWith('image/'));
-        if (imageType) {
-          const blob = await item.getType(imageType);
-          const id = await pasteImageBlob(blob);
-          if (id) return true;
-        }
-      }
-    } catch {}
+  // 2. Images take priority over any accompanying plain text (e.g. image URL).
+  if (systemClipboard.imageDataUrl) {
+    clearInMemoryClipboardBuffer();
+    const id = await pasteImageDataUrl(
+      systemClipboard.imageDataUrl,
+      systemClipboard.fileName || systemClipboard.imageMime || 'Pasted Image'
+    );
+    if (id) return true;
   }
 
-  // 3. Try plain text in navigator.clipboard
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text && text.trim().length > 0) {
-        const payload = parseClipboardPayload(text);
-        if (payload && payload.entities && payload.entities.length > 0) {
-          pasteEntities(payload.entities);
-          return true;
-        }
-        pastePlainText(text.trim());
-        return true;
-      }
-    } catch {}
+  if (systemClipboard.imageBlob) {
+    clearInMemoryClipboardBuffer();
+    const id = await pasteImageBlob(systemClipboard.imageBlob);
+    if (id) return true;
+  }
+
+  // 3. External plain text
+  if (isFreshExternalText(systemText)) {
+    clearInMemoryClipboardBuffer();
+    pastePlainText(systemText.trim());
+    return true;
+  }
+
+  // 4. In-memory fallback (system clipboard unavailable/denied or still holds our copy)
+  if (inMemoryClipboardBuffer && inMemoryClipboardBuffer.length > 0) {
+    pasteEntities(cloneEntities(inMemoryClipboardBuffer));
+    return true;
   }
 
   return false;
 }
 
 export function getInMemoryClipboardBuffer(): CanvasEntity[] | null {
-  return inMemoryClipboardBuffer ? JSON.parse(JSON.stringify(inMemoryClipboardBuffer)) : null;
+  return inMemoryClipboardBuffer ? cloneEntities(inMemoryClipboardBuffer) : null;
 }

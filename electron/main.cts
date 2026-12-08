@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, shell, clipboard } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -73,6 +73,269 @@ function saveWindowState(win: BrowserWindow) {
   } catch (err) {
     console.warn('[Electron Main] Could not save window state:', err);
   }
+}
+
+// ================= Durable Board Persistence (userData/boards) =================
+
+const DELETED_BOARDS_FILE = '_deleted.json';
+
+interface BoardSummaryLike {
+  id: string;
+  title: string;
+  thumbnailDataUrl: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface BoardRecordLike extends BoardSummaryLike {
+  canvasData: unknown;
+}
+
+interface ClipboardReadResult {
+  text: string;
+  imageDataUrl: string | null;
+  imageMime: string | null;
+  fileName: string | null;
+}
+
+function getBoardsDir(): string {
+  return path.join(app.getPath('userData'), 'boards');
+}
+
+function ensureBoardsDir(): string {
+  const dir = getBoardsDir();
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function sanitizeBoardId(id: unknown): string {
+  return String(id ?? '').replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function getBoardFilePath(id: unknown): string {
+  return path.join(getBoardsDir(), `${sanitizeBoardId(id)}.json`);
+}
+
+function getDeletedFilePath(): string {
+  return path.join(getBoardsDir(), DELETED_BOARDS_FILE);
+}
+
+function writeJsonAtomic(targetPath: string, data: unknown): void {
+  ensureBoardsDir();
+  const tmpPath = `${targetPath}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data), 'utf-8');
+  fs.renameSync(tmpPath, targetPath);
+}
+
+function readDeletedBoardIds(): string[] {
+  try {
+    const raw = fs.readFileSync(getDeletedFilePath(), 'utf-8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeDeletedBoardIds(ids: string[]): void {
+  writeJsonAtomic(getDeletedFilePath(), [...new Set(ids)]);
+}
+
+function addDeletedBoardId(id: string): void {
+  const ids = readDeletedBoardIds();
+  if (!ids.includes(id)) {
+    ids.push(id);
+    writeDeletedBoardIds(ids);
+  }
+}
+
+function removeDeletedBoardId(id: string): void {
+  const ids = readDeletedBoardIds();
+  if (ids.includes(id)) {
+    writeDeletedBoardIds(ids.filter((existing) => existing !== id));
+  }
+}
+
+function saveBoardRecord(record: BoardRecordLike): boolean {
+  if (!record || typeof record.id !== 'string' || record.id.length === 0) return false;
+  writeJsonAtomic(getBoardFilePath(record.id), record);
+  removeDeletedBoardId(record.id);
+  return true;
+}
+
+function readBoardRecord(id: string): BoardRecordLike | null {
+  try {
+    const raw = fs.readFileSync(getBoardFilePath(id), 'utf-8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed.id === 'string' ? (parsed as BoardRecordLike) : null;
+  } catch {
+    return null;
+  }
+}
+
+function listBoardSummaries(): { summaries: BoardSummaryLike[]; deletedIds: string[] } {
+  const summaries: BoardSummaryLike[] = [];
+  try {
+    const dir = ensureBoardsDir();
+    for (const fileName of fs.readdirSync(dir)) {
+      if (!fileName.endsWith('.json') || fileName.startsWith('_')) continue;
+      const record = readBoardRecord(fileName.slice(0, -'.json'.length));
+      if (!record) continue;
+      summaries.push({
+        id: record.id,
+        title: record.title ?? 'Untitled whiteboard',
+        thumbnailDataUrl: record.thumbnailDataUrl ?? '',
+        createdAt: record.createdAt ?? new Date(0).toISOString(),
+        updatedAt: record.updatedAt ?? new Date(0).toISOString(),
+      });
+    }
+  } catch (err) {
+    console.warn('[Electron Main] Could not list boards:', err);
+  }
+  return { summaries, deletedIds: readDeletedBoardIds() };
+}
+
+function deleteBoardRecord(id: string): boolean {
+  try {
+    const filePath = getBoardFilePath(id);
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+    addDeletedBoardId(id);
+    return true;
+  } catch (err) {
+    console.warn('[Electron Main] Could not delete board:', err);
+    return false;
+  }
+}
+
+const IMAGE_EXTENSION_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  bmp: 'image/bmp',
+  svg: 'image/svg+xml',
+};
+
+function imageFileToDataUrl(filePath: string): { dataUrl: string; mime: string } | null {
+  try {
+    const ext = path.extname(filePath).toLowerCase().replace('.', '');
+    const mime = IMAGE_EXTENSION_MIME[ext];
+    if (!mime || !fs.existsSync(filePath)) return null;
+    const buffer = fs.readFileSync(filePath);
+    return { dataUrl: `data:${mime};base64,${buffer.toString('base64')}`, mime };
+  } catch {
+    return null;
+  }
+}
+
+function imageDataUrlFromBuffer(mime: string, buffer: Buffer): string {
+  return `data:${mime};base64,${buffer.toString('base64')}`;
+}
+
+async function readCopiedImageFilePath(items: Electron.ClipboardItem[]): Promise<{
+  dataUrl: string;
+  mime: string;
+  fileName: string;
+} | null> {
+  // Windows FileNameW clipboard format (UTF-16LE, NUL separated file paths).
+  for (const item of items) {
+    const fileNameFormat = item.types.find((type) => /filenamew/i.test(type));
+    if (!fileNameFormat) continue;
+    try {
+      const blob = (await item.getType(fileNameFormat)) as Blob;
+      const raw = Buffer.from(await blob.arrayBuffer());
+      const decoded = raw.toString('utf16le').replace(/\u0000+$/g, '');
+      for (const candidate of decoded.split('\u0000')) {
+        if (!candidate.trim()) continue;
+        const result = imageFileToDataUrl(candidate.trim());
+        if (result) {
+          return { ...result, fileName: path.basename(candidate.trim()) };
+        }
+      }
+    } catch {
+      // FileNameW payload is platform specific; try the next format.
+    }
+  }
+
+  // Standard text/uri-list (file:// URLs), including Windows Explorer copies.
+  for (const item of items) {
+    const uriFormat = item.types.find((type) => /text\/uri-list/i.test(type));
+    if (!uriFormat) continue;
+    try {
+      const blob = (await item.getType(uriFormat)) as Blob;
+      const uriList = await blob.text();
+      for (const line of uriList.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#') || !trimmed.startsWith('file://')) continue;
+        const filePath = decodeURIComponent(trimmed.replace(/^file:\/\/\/?/, ''));
+        const normalized = process.platform === 'win32' ? filePath.replace(/\//g, '\\') : filePath;
+        const result = imageFileToDataUrl(normalized);
+        if (result) {
+          return { ...result, fileName: path.basename(normalized) };
+        }
+      }
+    } catch {
+      // text/uri-list may be absent or malformed.
+    }
+  }
+
+  return null;
+}
+
+async function readSystemClipboard(): Promise<ClipboardReadResult> {
+  const result: ClipboardReadResult = {
+    text: '',
+    imageDataUrl: null,
+    imageMime: null,
+    fileName: null,
+  };
+
+  try {
+    result.text = (await clipboard.readText()) || '';
+  } catch {
+    result.text = '';
+  }
+
+  let items: Electron.ClipboardItem[] = [];
+  try {
+    items = await clipboard.read();
+  } catch {
+    items = [];
+  }
+
+  // Native image content (e.g., "Copy image" from a browser or Snipping Tool).
+  for (const item of items) {
+    const imageType = item.types.find((type) => type.startsWith('image/'));
+    if (!imageType) continue;
+    try {
+      const blob = (await item.getType(imageType)) as Blob;
+      const buffer = Buffer.from(await blob.arrayBuffer());
+      if (buffer.length > 0) {
+        const mime = imageType.toLowerCase().split(';')[0];
+        result.imageDataUrl = imageDataUrlFromBuffer(mime, buffer);
+        result.imageMime = mime;
+        break;
+      }
+    } catch {
+      // Some clipboard MIME types cannot be materialized; continue searching.
+    }
+  }
+
+  if (!result.imageDataUrl) {
+    const copiedFile = await readCopiedImageFilePath(items);
+    if (copiedFile) {
+      result.imageDataUrl = copiedFile.dataUrl;
+      result.imageMime = copiedFile.mime;
+      result.fileName = copiedFile.fileName;
+    }
+  }
+
+  return result;
 }
 
 function createWindow() {
@@ -220,6 +483,39 @@ if (!gotTheLock) {
 
     ipcMain.handle('window:isMaximized', () => {
       return mainWindow?.isMaximized() ?? false;
+    });
+
+    // ---- Durable board persistence ----
+    ipcMain.handle('boards:list', () => listBoardSummaries());
+
+    ipcMain.handle('boards:get', (_e, id: string) => readBoardRecord(id));
+
+    ipcMain.handle('boards:save', (_e, record: BoardRecordLike) => {
+      return saveBoardRecord(record);
+    });
+
+    ipcMain.on('boards:save-sync', (event, record: BoardRecordLike) => {
+      try {
+        event.returnValue = saveBoardRecord(record);
+      } catch (err) {
+        console.warn('[Electron Main] Synchronous board save failed:', err);
+        event.returnValue = false;
+      }
+    });
+
+    ipcMain.handle('boards:delete', (_e, id: string) => deleteBoardRecord(id));
+
+    // ---- Native clipboard bridge ----
+    ipcMain.handle('clipboard:read', () => readSystemClipboard());
+
+    ipcMain.handle('clipboard:write-text', async (_e, text: string) => {
+      try {
+        await clipboard.writeText(typeof text === 'string' ? text : '');
+        return true;
+      } catch (err) {
+        console.warn('[Electron Main] Clipboard write failed:', err);
+        return false;
+      }
     });
 
     ipcMain.handle(

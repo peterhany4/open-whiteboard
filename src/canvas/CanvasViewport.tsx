@@ -30,7 +30,7 @@ import { historyManager } from './history';
 import * as pdfjsLib from 'pdfjs-dist';
 import { dataUrlToUint8Array } from '../components/canvas/PDFDocumentWidget';
 import { toastStore } from '../store/toastStore';
-import { parseClipboardPayload, pasteEntities, getClipboardEntities, pasteImageBlob, pastePlainText } from '../tools/clipboard';
+import { parseClipboardPayload, pasteEntities, getClipboardEntities, pasteImageBlob, pastePlainText, clearInMemoryClipboardBuffer } from '../tools/clipboard';
 
 interface CanvasViewportProps {
   children?: React.ReactNode;
@@ -501,44 +501,55 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
         return;
       }
 
-      // 1. Check for serialized whiteboard entities in clipboard data
-      const clipboardText = e.clipboardData?.getData('text/plain');
-      const payload = parseClipboardPayload(clipboardText || '');
-
+      // 1. Serialized whiteboard entities
+      const clipboardText = e.clipboardData?.getData('text/plain') || '';
+      const payload = parseClipboardPayload(clipboardText);
       if (payload && payload.entities && payload.entities.length > 0) {
         e.preventDefault();
         pasteEntities(payload.entities);
         return;
       }
 
-      // 2. Check for bitmap image files in clipboard
-      const items = e.clipboardData?.items;
-      if (items) {
-        for (let i = 0; i < items.length; i++) {
-          const item = items[i];
-          if (item.type.indexOf('image') !== -1) {
+      // 2. Images from clipboard items OR files (image wins over accompanying text)
+      const clipboardFiles: File[] = [];
+      const dataTransfer = e.clipboardData;
+      if (dataTransfer?.files) {
+        for (let i = 0; i < dataTransfer.files.length; i += 1) {
+          const file = dataTransfer.files[i];
+          if (file && file.type.startsWith('image/')) clipboardFiles.push(file);
+        }
+      }
+      if (dataTransfer?.items) {
+        for (let i = 0; i < dataTransfer.items.length; i += 1) {
+          const item = dataTransfer.items[i];
+          if (item.kind === 'file' && item.type.startsWith('image/')) {
             const file = item.getAsFile();
-            if (file) {
-              e.preventDefault();
-              await pasteImageBlob(file);
-              return;
-            }
+            if (file) clipboardFiles.push(file);
           }
         }
       }
 
-      // 3. Fallback: check internal in-memory clipboard buffer or system clipboard entities
+      const imageFile = clipboardFiles[0];
+      if (imageFile) {
+        e.preventDefault();
+        clearInMemoryClipboardBuffer();
+        await pasteImageBlob(imageFile);
+        return;
+      }
+
+      // 3. Fresh external plain text invalidates any previously copied canvas objects
+      if (clipboardText.trim().length > 0) {
+        e.preventDefault();
+        clearInMemoryClipboardBuffer();
+        pastePlainText(clipboardText.trim());
+        return;
+      }
+
+      // 4. Fallback: live system clipboard entities or the in-memory buffer
       const fallbackEntities = await getClipboardEntities();
       if (fallbackEntities && fallbackEntities.length > 0) {
         e.preventDefault();
         pasteEntities(fallbackEntities);
-        return;
-      }
-
-      // 4. Fallback: external plain text
-      if (clipboardText && clipboardText.trim().length > 0) {
-        e.preventDefault();
-        pastePlainText(clipboardText.trim());
         return;
       }
     }
