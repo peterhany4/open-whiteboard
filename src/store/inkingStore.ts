@@ -116,73 +116,202 @@ export interface InkingState {
   inkWithTouch: boolean;
 }
 
+export const INKING_PREFS_STORAGE_KEY = 'openwhiteboard_inking_preferences_v1';
+
+const PEN_SLOTS: PenSlot[] = ['Pen1', 'Pen2', 'Pen3', 'Pen4', 'Pen5', 'PenEffect'];
+const PEN_ARROW_MODES: PenArrowMode[] = ['NoArrow', 'InkSingleArrow', 'InkDoubleArrow'];
+const ERASER_MODES: EraserMode[] = ['PointEraser', 'StrokeEraser'];
+
 // Default initial state according to Module 786285 / 578889: Select Tool is default on board entry!
 const storedInkWithTouch =
   typeof window !== 'undefined'
     ? window.localStorage.getItem('openwhiteboard_ink_with_touch') === 'true'
     : false;
 
-const initialInkingState: InkingState = {
-  selectedTool: 'Select',
-  lastSelectedPenSlot: 'Pen1',
-  pens: {
-    Pen1: {
-      color: '#1F1F1F',
-      thickness: 2,
-      arrowMode: 'NoArrow',
-      recentColors: ['#1F1F1F', '#E71224', '#02A556', '#0069BF'],
-    },
-    Pen2: {
-      color: '#E71224',
-      thickness: 2,
-      arrowMode: 'NoArrow',
-      recentColors: ['#E71224', '#1F1F1F', '#02A556', '#0069BF'],
-    },
-    Pen3: {
-      color: '#02A556',
-      thickness: 2,
-      arrowMode: 'NoArrow',
-      recentColors: ['#02A556', '#1F1F1F', '#E71224', '#0069BF'],
-    },
-    Pen4: {
-      color: '#0069BF',
-      thickness: 2,
-      arrowMode: 'NoArrow',
-      recentColors: ['#0069BF', '#1F1F1F', '#E71224', '#02A556'],
-    },
-    Pen5: {
-      color: '#00B44B',
-      thickness: 2,
-      arrowMode: 'NoArrow',
-      recentColors: ['#00B44B', '#1F1F1F', '#E71224', '#0069BF'],
-    },
-    PenEffect: {
-      color: '#AE198D',
-      thickness: 2,
-      arrowMode: 'NoArrow',
-      effect: 'galaxy',
-      recentColors: ['#AE198D', '#FF4E00', '#1F1F1F', '#0069BF'],
-    },
-  },
-  highlighter: {
-    color: '#FCFC00',
-    thickness: 16,
-    opacity: 0.5,
-  },
-  laser: {
-    color: '#E3182D',
-    thickness: 4,
-  },
-  eraser: {
-    mode: 'PointEraser',
-  },
-  isRulerActive: false,
-  activePopover: null,
-  clearCanvasSignal: 0,
-  inkWithTouch: storedInkWithTouch,
-};
+function clonePenState(pen: PenSlotState): PenSlotState {
+  return { ...pen, recentColors: [...pen.recentColors] };
+}
 
-let currentState = initialInkingState;
+export function createDefaultInkingState(): InkingState {
+  return {
+    selectedTool: 'Select',
+    lastSelectedPenSlot: 'Pen1',
+    pens: {
+      Pen1: {
+        color: '#EC008C',
+        thickness: 4,
+        arrowMode: 'NoArrow',
+        recentColors: ['#EC008C', '#914BB8', '#7EC400', '#3ECCFD'],
+      },
+      Pen2: {
+        color: '#914BB8',
+        thickness: 4,
+        arrowMode: 'NoArrow',
+        recentColors: ['#914BB8', '#EC008C', '#7EC400', '#3ECCFD'],
+      },
+      Pen3: {
+        color: '#7EC400',
+        thickness: 4,
+        arrowMode: 'NoArrow',
+        recentColors: ['#7EC400', '#EC008C', '#914BB8', '#3ECCFD'],
+      },
+      Pen4: {
+        color: '#3ECCFD',
+        thickness: 4,
+        arrowMode: 'NoArrow',
+        recentColors: ['#3ECCFD', '#EC008C', '#914BB8', '#7EC400'],
+      },
+      Pen5: {
+        color: '#000000',
+        thickness: 4,
+        arrowMode: 'NoArrow',
+        recentColors: ['#000000', '#EC008C', '#914BB8', '#3ECCFD'],
+      },
+      PenEffect: {
+        color: '#AE198D',
+        thickness: 2,
+        arrowMode: 'NoArrow',
+        effect: 'galaxy',
+        recentColors: ['#AE198D', '#FF4E00', '#000000', '#3ECCFD'],
+      },
+    },
+    highlighter: {
+      color: '#FCFC00',
+      thickness: 16,
+      opacity: 0.5,
+    },
+    laser: {
+      color: '#E3182D',
+      thickness: 4,
+    },
+    eraser: {
+      mode: 'PointEraser',
+    },
+    isRulerActive: false,
+    activePopover: null,
+    clearCanvasSignal: 0,
+    inkWithTouch: storedInkWithTouch,
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isValidColor(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isValidThickness(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function isPenArrowMode(value: unknown): value is PenArrowMode {
+  return typeof value === 'string' && (PEN_ARROW_MODES as string[]).includes(value);
+}
+
+function isEraserMode(value: unknown): value is EraserMode {
+  return typeof value === 'string' && (ERASER_MODES as string[]).includes(value);
+}
+
+function normalizeRecentColors(value: unknown, fallback: string[]): string[] {
+  if (!Array.isArray(value)) return [...fallback];
+  const colors = value.filter((entry): entry is string => isValidColor(entry)).slice(0, 4);
+  return colors.length > 0 ? colors : [...fallback];
+}
+
+function normalizePenState(raw: unknown, fallback: PenSlotState): PenSlotState {
+  if (!isRecord(raw)) return clonePenState(fallback);
+  const effect = raw.effect;
+  return {
+    color: isValidColor(raw.color) ? raw.color : fallback.color,
+    thickness: isValidThickness(raw.thickness) ? raw.thickness : fallback.thickness,
+    arrowMode: isPenArrowMode(raw.arrowMode) ? raw.arrowMode : fallback.arrowMode,
+    effect: effect === 'rainbow' || effect === 'galaxy' ? effect : fallback.effect,
+    recentColors: normalizeRecentColors(raw.recentColors, fallback.recentColors),
+  };
+}
+
+function normalizeHighlighter(
+  raw: unknown,
+  fallback: InkingState['highlighter']
+): InkingState['highlighter'] {
+  if (!isRecord(raw)) return { ...fallback };
+  return {
+    color: isValidColor(raw.color) ? raw.color : fallback.color,
+    thickness: isValidThickness(raw.thickness) ? raw.thickness : fallback.thickness,
+    opacity:
+      typeof raw.opacity === 'number' &&
+      Number.isFinite(raw.opacity) &&
+      raw.opacity >= 0 &&
+      raw.opacity <= 1
+        ? raw.opacity
+        : fallback.opacity,
+  };
+}
+
+function normalizeLaser(
+  raw: unknown,
+  fallback: InkingState['laser']
+): InkingState['laser'] {
+  if (!isRecord(raw)) return { ...fallback };
+  return {
+    color: isValidColor(raw.color) ? raw.color : fallback.color,
+    thickness: isValidThickness(raw.thickness) ? raw.thickness : fallback.thickness,
+  };
+}
+
+function readPersistedPreferences(): unknown {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.localStorage.getItem(INKING_PREFS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadPersistedPreferences(baseState: InkingState): InkingState {
+  const stored = readPersistedPreferences();
+  if (!isRecord(stored)) return baseState;
+
+  const penSource = isRecord(stored.pens) ? stored.pens : {};
+  const pens = {} as Record<PenSlot, PenSlotState>;
+  for (const slot of PEN_SLOTS) {
+    pens[slot] = normalizePenState(penSource[slot], baseState.pens[slot]);
+  }
+
+  const eraserSource = isRecord(stored.eraser) ? stored.eraser : {};
+  return {
+    ...baseState,
+    pens,
+    highlighter: normalizeHighlighter(stored.highlighter, baseState.highlighter),
+    laser: normalizeLaser(stored.laser, baseState.laser),
+    eraser: {
+      mode: isEraserMode(eraserSource.mode) ? eraserSource.mode : baseState.eraser.mode,
+    },
+  };
+}
+
+export function persistPreferences(state: InkingState): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(
+      INKING_PREFS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        pens: state.pens,
+        highlighter: state.highlighter,
+        laser: state.laser,
+        eraser: state.eraser,
+      })
+    );
+  } catch {
+    // Persistence is best effort; the in-memory state remains authoritative.
+  }
+}
+
+let currentState = loadPersistedPreferences(createDefaultInkingState());
 const listeners = new Set<() => void>();
 
 function emitChange() {
@@ -260,6 +389,7 @@ export const inkingStore = {
         [slot]: { ...pen, thickness },
       },
     };
+    persistPreferences(currentState);
     emitChange();
   },
 
@@ -279,6 +409,7 @@ export const inkingStore = {
         },
       },
     };
+    persistPreferences(currentState);
     emitChange();
   },
 
@@ -292,6 +423,7 @@ export const inkingStore = {
         [slot]: { ...pen, arrowMode },
       },
     };
+    persistPreferences(currentState);
     emitChange();
   },
 
@@ -300,6 +432,7 @@ export const inkingStore = {
       ...currentState,
       highlighter: { ...currentState.highlighter, thickness },
     };
+    persistPreferences(currentState);
     emitChange();
   },
 
@@ -308,6 +441,7 @@ export const inkingStore = {
       ...currentState,
       highlighter: { ...currentState.highlighter, color },
     };
+    persistPreferences(currentState);
     emitChange();
   },
 
@@ -316,6 +450,7 @@ export const inkingStore = {
       ...currentState,
       laser: { ...currentState.laser, thickness },
     };
+    persistPreferences(currentState);
     emitChange();
   },
 
@@ -324,6 +459,7 @@ export const inkingStore = {
       ...currentState,
       laser: { ...currentState.laser, color },
     };
+    persistPreferences(currentState);
     emitChange();
   },
 
@@ -332,6 +468,7 @@ export const inkingStore = {
       ...currentState,
       eraser: { mode },
     };
+    persistPreferences(currentState);
     emitChange();
   },
 
@@ -365,16 +502,28 @@ export const inkingStore = {
     emitChange();
   },
 
-  resetToDefaults: () => {
+  reloadPersistedPreferences: () => {
+    currentState = loadPersistedPreferences(createDefaultInkingState());
+    emitChange();
+  },
+
+  resetSessionToolState: () => {
     currentState = {
-      ...initialInkingState,
-      pens: JSON.parse(JSON.stringify(initialInkingState.pens)),
-      highlighter: { ...initialInkingState.highlighter },
-      laser: { ...initialInkingState.laser },
-      eraser: { ...initialInkingState.eraser },
+      ...currentState,
+      selectedTool: 'Select',
       activePopover: null,
       isRulerActive: false,
     };
+    emitChange();
+  },
+
+  resetToDefaults: () => {
+    currentState = createDefaultInkingState();
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem(INKING_PREFS_STORAGE_KEY);
+      }
+    } catch {}
     emitChange();
   },
 };

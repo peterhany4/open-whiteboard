@@ -726,7 +726,7 @@ class BoardStore {
           rulerEngine.reset(0, 0, 0, false);
           historyManager.clear();
           selectionStore.clearSelection();
-          inkingStore.resetToDefaults();
+          inkingStore.resetSessionToolState();
           localStorage.removeItem(LAST_ACTIVE_KEY);
           this.setState({
             boards: [],
@@ -835,7 +835,7 @@ class BoardStore {
       rulerEngine.reset(0, 0, 0, false);
       historyManager.clear();
       selectionStore.clearSelection();
-      inkingStore.resetToDefaults();
+      inkingStore.resetSessionToolState();
 
       let emptyThumbnail = '';
       try {
@@ -945,8 +945,7 @@ class BoardStore {
 
       historyManager.clear();
       selectionStore.clearSelection();
-      inkingStore.selectTool('Select');
-      inkingStore.closePopover();
+      inkingStore.resetSessionToolState();
 
       this.setState({
         boards: [summary, ...this.state.boards],
@@ -983,8 +982,7 @@ class BoardStore {
       // Isolate per-board canvas state (Milestone 18.2)
       selectionStore.clearSelection();
       historyManager.clear();
-      inkingStore.closePopover();
-      inkingStore.selectTool('Select');
+      inkingStore.resetSessionToolState();
 
       // Load board contents
       sceneStore.loadEntities(record.canvasData.entities || []);
@@ -1135,7 +1133,7 @@ class BoardStore {
         await this.runTransition(async () => {
           this.clearLoadedBoard();
           if (remaining.length === 0) {
-            inkingStore.resetToDefaults();
+            inkingStore.resetSessionToolState();
           }
         });
       }

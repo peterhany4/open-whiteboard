@@ -1017,11 +1017,31 @@ Quality Gates & Execution Steps:
 
 ---
 
+### Milestone 43: Updated Pen Defaults & Cross-Board Tool Preferences Persistence
+- [x] **43.1 New Pen 1–5 Default Palette & Level-3 Thickness (`src/store/inkingStore.ts`, `src/components/toolbar/InkToolbar.tsx`):**
+  - Set default pen colors and level-3 thickness (`4` px in `PEN_THICKNESSES = [1, 2, 4, 6, 8, 12]`):
+    - `Pen1`: `#EC008C`, `thickness: 4`
+    - `Pen2`: `#914BB8`, `thickness: 4`
+    - `Pen3`: `#7EC400`, `thickness: 4`
+    - `Pen4`: `#3ECCFD`, `thickness: 4`
+    - `Pen5`: `#000000`, `thickness: 4`
+  - Update `penSlots` tooltips in `src/components/toolbar/InkToolbar.tsx` to slot-based labels (`Pen 1 (Alt+W)`, `Pen 2`, `Pen 3`, `Pen 4`, `Pen 5`).
+- [x] **43.2 Global Cross-Board Tool Preferences Persistence & Session Reset Separation (`src/store/inkingStore.ts`, `src/store/boardStore.ts`):**
+  - Persist `pens` (`Pen1`–`Pen5`, `PenEffect`), `highlighter`, `laser`, and `eraser.mode` (`PointEraser` | `StrokeEraser`) in `localStorage` (`openwhiteboard_inking_preferences_v1`) with strict per-field validation on hydration and immediate write-through on mutation.
+  - Add `inkingStore.resetSessionToolState()` resetting only ephemeral UI state (`selectedTool: 'Select'`, `activePopover: null`, `isRulerActive: false`), and call it from `boardStore.ts` (`initialize`, `createNewBoard`, `deleteBoard`) instead of `resetToDefaults()` so user pen/eraser customizations survive across all whiteboards without cross-board active-tool leakage.
+- [x] **43.3 Quality Gates, Automated Verification, Build & Git Sync:**
+  - Run `clean-code-guard` on modified files.
+  - Author `scratch/test_milestone43_pen_defaults_persistence.js` + `scratch/verify_m43_pen_defaults_persistence.ts` and audit with `test-guard`.
+  - Run `node scratch/test_milestone43_pen_defaults_persistence.js`, `node scratch/test_milestone42_persistence_clipboard.js`, and `node scratch/test_milestone38_copy_paste_altx.js` (100% pass).
+  - Run `npm run build` with 0 errors, update `Plan.md`, and commit/push.
+
+---
+
 ## 4. Session Handoff & Resume Tracker
 > **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
 
-- **Last Completed Sub-Task:** `Milestone 42 Phase 5 Complete: loadedBoardId tracking guards captureSnapshot/beforeunload, deleteBoard clears stale canvas and no longer points activeBoardId at remaining[0] in gallery, and openBoard/createNewBoard/importBoard flush only while in board view; regression test proves b0 survives deleting b1/b2 in every backend. 27/27 Milestone 42 assertions pass, Milestone 38 suite 11/11, npm run build clean.`
-- **Current Active Sub-Task:** `Milestone 42 Complete (Awaiting Gemini review and release verification).`
-- **Active Spec Kit Path:** `.specify/specs/042-board-persistence-clipboard-fix/tasks.md`
-- **Next Recommended Action for Gemini (agy):** *Review Agent Beta's Phase 5 fix commit, regression test output, and production build.*
-- **Next Recommended Action for OpenCode:** `Await Milestone 43 planning or address review feedback for Milestone 42.`
+- **Last Completed Sub-Task:** `Milestone 43 Complete: Pen 1–5 defaults now #EC008C / #914BB8 / #7EC400 / #3ECCFD / #000000 at 4px with slot-based tooltips, and pen/highlighter/laser/eraser preferences persist in localStorage (openwhiteboard_inking_preferences_v1) with per-field validated hydration and immediate write-through; board lifecycle now calls resetSessionToolState() so tool settings survive create/open/delete while Select/popovers/ruler reset. 12/12 Milestone 43 assertions pass, Milestone 42 27/27, Milestone 38 11/11, npm run build clean.`
+- **Current Active Sub-Task:** `Milestone 43 Complete (Awaiting Gemini review and release verification).`
+- **Active Spec Kit Path:** `.specify/specs/043-pen-defaults-tool-persistence/tasks.md`
+- **Next Recommended Action for Gemini (agy):** *Review Agent Beta's Milestone 43 commit diff, test report, and production build.*
+- **Next Recommended Action for OpenCode:** `Await Milestone 44 planning or address review feedback for Milestone 43.`

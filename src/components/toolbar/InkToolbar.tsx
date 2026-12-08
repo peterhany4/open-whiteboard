@@ -87,11 +87,11 @@ export const InkToolbar: React.FC = () => {
   };
 
   const penSlots: { slot: PenSlot; label: string }[] = [
-    { slot: 'Pen1', label: 'Black Pen (Alt+W)' },
-    { slot: 'Pen2', label: 'Red Pen' },
-    { slot: 'Pen3', label: 'Green Pen' },
-    { slot: 'Pen4', label: 'Blue Pen' },
-    { slot: 'Pen5', label: 'Forest Green Pen' },
+    { slot: 'Pen1', label: 'Pen 1 (Alt+W)' },
+    { slot: 'Pen2', label: 'Pen 2' },
+    { slot: 'Pen3', label: 'Pen 3' },
+    { slot: 'Pen4', label: 'Pen 4' },
+    { slot: 'Pen5', label: 'Pen 5' },
   ];
 
   return (
