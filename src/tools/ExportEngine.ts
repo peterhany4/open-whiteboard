@@ -379,6 +379,9 @@ export class ExportEngine {
           like: '👍',
           heart: '❤️',
           check: '✔️',
+          smile: '😊',
+          star: '⭐',
+          fire: '🔥',
           question: '❓',
           celebrate: '🎉',
         };

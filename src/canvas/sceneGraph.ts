@@ -122,7 +122,15 @@ export interface ShapeEntity extends BaseEntity {
   textColor?: string;
 }
 
-export type ReactionKind = 'like' | 'heart' | 'check' | 'question' | 'celebrate';
+export type ReactionKind =
+  | 'like'
+  | 'heart'
+  | 'check'
+  | 'smile'
+  | 'star'
+  | 'fire'
+  | 'question'
+  | 'celebrate';
 
 export interface ReactionEntity extends BaseEntity {
   type: 'reaction';

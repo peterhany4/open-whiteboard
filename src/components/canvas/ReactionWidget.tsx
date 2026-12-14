@@ -37,7 +37,7 @@ export const ReactionWidget: React.FC<ReactionWidgetProps> = ({ reaction }) => {
   const { size, reactionType } = reaction;
 
   const renderIcon = (type: ReactionKind) => {
-    const iconSize = Math.max(20, size * 0.65);
+    const iconSize = Math.max(20, size * 0.78);
     switch (type) {
       case 'like':
         return <ThumbLikeIcon size={iconSize} color="#0078D4" />;
@@ -45,6 +45,39 @@ export const ReactionWidget: React.FC<ReactionWidgetProps> = ({ reaction }) => {
         return <HeartIcon size={iconSize} color="#E71224" />;
       case 'check':
         return <CheckmarkIcon size={iconSize} color="#00B44B" />;
+      case 'smile':
+        return (
+          <span
+            style={{
+              fontSize: `${iconSize}px`,
+              lineHeight: 1,
+            }}
+          >
+            😊
+          </span>
+        );
+      case 'star':
+        return (
+          <span
+            style={{
+              fontSize: `${iconSize}px`,
+              lineHeight: 1,
+            }}
+          >
+            ⭐
+          </span>
+        );
+      case 'fire':
+        return (
+          <span
+            style={{
+              fontSize: `${iconSize}px`,
+              lineHeight: 1,
+            }}
+          >
+            🔥
+          </span>
+        );
       case 'question':
         return (
           <span
@@ -93,11 +126,7 @@ export const ReactionWidget: React.FC<ReactionWidgetProps> = ({ reaction }) => {
         top: `${reaction.y}px`,
         width: `${size}px`,
         height: `${size}px`,
-        borderRadius: '50%',
-        backgroundColor: '#FFFFFF',
-        boxShadow: selected
-          ? '0 0 0 2px #0078D4, 0 6px 16px rgba(0,0,0,0.18)'
-          : '0 4px 12px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0,0,0,0.08)',
+        backgroundColor: 'transparent',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -106,7 +135,7 @@ export const ReactionWidget: React.FC<ReactionWidgetProps> = ({ reaction }) => {
         pointerEvents: 'auto',
         zIndex: reaction.zIndex,
         animation: 'wbBounceIn 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
-        transition: 'transform 0.12s ease, box-shadow 0.12s ease',
+        transition: 'transform 0.12s ease',
       }}
       onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.12)')}
       onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
