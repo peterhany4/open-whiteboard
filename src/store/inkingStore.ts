@@ -29,7 +29,7 @@ export interface ColorSwatch {
 
 // 1. Exact 15 Whiteboard Pen Palette Swatches (Module 434554: S)
 export const PEN_COLOR_SWATCHES: ColorSwatch[] = [
-  { name: 'Black', color: '#1F1F1F', highContrastColor: '#FFFFFF' },
+  { name: 'Black', color: '#000000', highContrastColor: '#FFFFFF' },
   { name: 'Yellow', color: '#FED430' },
   { name: 'Light Orange', color: '#FBAE17' },
   { name: 'Orange', color: '#F36323' },
@@ -42,7 +42,7 @@ export const PEN_COLOR_SWATCHES: ColorSwatch[] = [
   { name: 'Blue', color: '#0069BF' },
   { name: 'Light Green', color: '#7EC400' },
   { name: 'Green', color: '#02A556' },
-  { name: 'Light Gray', color: '#EBEBEB' },
+  { name: 'White', color: '#FFFFFF' },
   { name: 'Gray', color: '#B6B6B6' },
 ];
 

@@ -370,7 +370,9 @@ export const PenPopover: React.FC<PenPopoverProps> = ({ tool, onClose }) => {
                       borderRadius: '50%',
                       margin: '0 auto',
                       backgroundColor:
-                        swatch.color === '#1F1F1F' || isRainbow ? '#FFFFFF' : '#1F1F1F',
+                        swatch.color === '#000000' || swatch.color === '#1F1F1F' || isRainbow
+                          ? '#FFFFFF'
+                          : '#1F1F1F',
                       opacity: 0.85,
                     }}
                   />
