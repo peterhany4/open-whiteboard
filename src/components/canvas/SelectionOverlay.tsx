@@ -108,15 +108,23 @@ export const SelectionOverlay: React.FC = () => {
       // Layered Objects Hit-Testing & Selection Passing:
       // If the user clicks on an unselected entity that sits visually on top (e.g. Text over Image,
       // Sticky Note over Shape, etc.), transfer selection directly to that topmost entity!
+      // Never transfer downward to a background PDF/locked layer when dragging a foreground selection.
       if (topEntity && !selectedIds.has(topEntity.id)) {
-        const isAdditive = e.shiftKey || e.ctrlKey || e.metaKey;
-        selectionStore.select(topEntity.id, isAdditive);
-
-        // Immediate drag engagement for the newly selected entity (only if unlocked)
         const isTopLocked = Boolean(
           topEntity.isLocked || (topEntity.type === 'image' && (topEntity as any).isLockedToBackground)
         );
-        if (!isTopLocked) {
+        const allOrdered = sceneStore.getAllEntities();
+        const maxSelectedOrder = currentEntities.reduce(
+          (max, ent) => Math.max(max, allOrdered.findIndex((item) => item.id === ent.id)),
+          -1
+        );
+        const topOrder = allOrdered.findIndex((item) => item.id === topEntity.id);
+
+        if (topEntity.type !== 'pdf_document' && !isTopLocked && topOrder > maxSelectedOrder) {
+          const isAdditive = e.shiftKey || e.ctrlKey || e.metaKey;
+          selectionStore.select(topEntity.id, isAdditive);
+
+          // Immediate drag engagement for the newly selected entity (only if unlocked)
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
           isDraggingBodyRef.current = true;
           hasDraggedBodyRef.current = false;
@@ -129,8 +137,8 @@ export const SelectionOverlay: React.FC = () => {
             entities: [JSON.parse(JSON.stringify(topEntity))],
             initialBounds: { ...topEntity.bounds },
           };
+          return;
         }
-        return;
       }
 
       // Locked objects are stationary and cannot be translated/moved

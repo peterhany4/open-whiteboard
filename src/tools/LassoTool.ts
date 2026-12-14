@@ -61,6 +61,7 @@ export class LassoToolEngine {
   private isLassoing = false;
   private rawPoints: Point[] = [];
   private startClientPt: Point = { x: 0, y: 0 };
+  private maxClientDragDistance = 0;
 
   private liveListeners = new Set<(state: LiveLassoState | null) => void>();
   private currentState: LiveLassoState | null = null;
@@ -94,6 +95,7 @@ export class LassoToolEngine {
 
     this.isLassoing = true;
     this.startClientPt = { x: e.clientX, y: e.clientY };
+    this.maxClientDragDistance = 0;
 
     const worldPt = screenToWorld({ x: e.clientX, y: e.clientY }, camera, viewportRect);
     this.rawPoints = [worldPt];
@@ -107,6 +109,14 @@ export class LassoToolEngine {
     viewportRect?: DOMRect | null
   ) {
     if (!this.isLassoing) return;
+
+    const clientDist = Math.hypot(
+      e.clientX - this.startClientPt.x,
+      e.clientY - this.startClientPt.y
+    );
+    if (clientDist > this.maxClientDragDistance) {
+      this.maxClientDragDistance = clientDist;
+    }
 
     const worldPt = screenToWorld({ x: e.clientX, y: e.clientY }, camera, viewportRect);
     const lastPt = this.rawPoints[this.rawPoints.length - 1];
@@ -130,13 +140,14 @@ export class LassoToolEngine {
     const clientX = e ? e.clientX : this.startClientPt.x;
     const clientY = e ? e.clientY : this.startClientPt.y;
 
-    const totalDragDistance = Math.hypot(
+    const endDragDistance = Math.hypot(
       clientX - this.startClientPt.x,
       clientY - this.startClientPt.y
     );
+    const maxDragDistance = Math.max(this.maxClientDragDistance, endDragDistance);
 
-    // 1. Single Click Selection (pointer moved < 6px)
-    if (totalDragDistance < 6 || this.rawPoints.length < 3) {
+    // 1. Single Click Selection (pointer never moved >= 6px from start)
+    if (maxDragDistance < 6 || this.rawPoints.length < 3) {
       if (camera) {
         const clickWorld = screenToWorld({ x: clientX, y: clientY }, camera, viewportRect);
         this.hitTestSingleClick(clickWorld, isAdditive);
@@ -165,6 +176,7 @@ export class LassoToolEngine {
   private cleanup() {
     this.isLassoing = false;
     this.rawPoints = [];
+    this.maxClientDragDistance = 0;
     this.emitState(null);
   }
 
@@ -306,9 +318,8 @@ export class LassoToolEngine {
         if (isPointInPolygon(centerPt, polygon)) {
           strokeHit = true;
         } else {
-          // Check sampled points along stroke
-          const step = Math.max(1, Math.floor(stroke.points.length / 10));
-          for (let i = 0; i < stroke.points.length; i += step) {
+          // Check all points along the stroke so short or sparse strokes are never skipped
+          for (let i = 0; i < stroke.points.length; i++) {
             if (isPointInPolygon(stroke.points[i], polygon)) {
               strokeHit = true;
               break;
@@ -317,6 +328,21 @@ export class LassoToolEngine {
         }
 
         if (strokeHit) {
+          hitIds.push(entity.id);
+        }
+      } else if (
+        entity.type === 'pdf_document' ||
+        (entity.type === 'image' && entity.id.startsWith('pdf_'))
+      ) {
+        // PDF backgrounds should only be selected when the lasso encloses the entire PDF
+        // bounds, preventing foreground lasso selections over a PDF page from capturing it.
+        const pdfCorners: Point[] = [
+          { x: b.minX, y: b.minY },
+          { x: b.maxX, y: b.minY },
+          { x: b.maxX, y: b.maxY },
+          { x: b.minX, y: b.maxY },
+        ];
+        if (pdfCorners.every((pt) => isPointInPolygon(pt, polygon))) {
           hitIds.push(entity.id);
         }
       } else {
