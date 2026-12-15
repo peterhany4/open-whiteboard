@@ -1130,8 +1130,8 @@ Quality Gates & Execution Steps:
 ## 4. Session Handoff & Resume Tracker
 > **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
 
-- **Last Completed Sub-Task:** `Milestone 45 Shell UX, Shortcuts Guide & Tool-Switch Deselection (45.1–45.4): added GitHubIcon + board picker repo link, getShortcutCatalog() with TopBar Fluent Acrylic shortcuts popover (#wb-shortcuts-btn / #wb-shortcuts-popover, outside-click + Escape dismissal), and selectionStore.clearSelection() on pen/highlighter/laser/eraser/lasso tool switches. Authored scratch/test_milestone45_shell_shortcuts_deselect.js; Milestone 38 regression suite green; npm run build 0 errors.`
-- **Current Active Sub-Task:** `Milestone 45 Implementation Complete — Awaiting Phase 3 Architectural Review & Sign-Off (45.1–45.4 checked off).`
-- **Active Spec Kit Path:** `.specify/specs/045-shell-shortcuts-tool-deselect/tasks.md`
-- **Next Recommended Action for Gemini (agy):** *Audit the Milestone 45 commit diff against spec.md/plan.md/tasks.md, independently re-run `node scratch/test_milestone45_shell_shortcuts_deselect.js`, `node scratch/test_milestone38_copy_paste_altx.js`, and `npm run build`, then sign off (APPROVED) or issue a targeted Fix Brief.*
-- **Next Recommended Action for OpenCode:** `Await Milestone 45 sign-off or Fix Brief; on approval proceed to Milestone 46 following .specify/specs/046-select-over-pdf-and-header-cleanup/tasks.md.`
+- **Last Completed Sub-Task:** `Milestone 45 Approved (Phase 3 Review Passed): GitHubIcon + BoardGalleryHeader repo link, getShortcutCatalog() + TopBar shortcuts popover (#wb-shortcuts-btn / #wb-shortcuts-popover), and selectionStore.clearSelection() on Pen/Highlighter/Laser/Eraser/Lasso tool switches verified. 7/7 M45 suites, 11/11 M38 suites pass, npm run build clean.`
+- **Current Active Sub-Task:** `Milestone 45 Complete & Approved. Ready for Milestone 46.`
+- **Active Spec Kit Path:** `.specify/specs/046-select-over-pdf-and-header-cleanup/tasks.md`
+- **Next Recommended Action for Gemini (agy):** *Conduct Phase 3 Architectural Review & Sign-Off once OpenCode completes Milestone 46 (then proceed to Milestone 47 → 48).*
+- **Next Recommended Action for OpenCode:** `Execute Milestone 46 following .specify/specs/046-select-over-pdf-and-header-cleanup/tasks.md.`
