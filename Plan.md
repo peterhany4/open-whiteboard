@@ -171,6 +171,7 @@ Quality Gates & Execution Steps:
 | **Dynamic Per-Stroke Rainbow & Galaxy Inking** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `BoardEditorComponent-84781932.*.js`, `8854.*.js`, `40049.*.js` | Modules 917068, 133066, 40049, 65345, 30962 | Module 917068 `ensurePattern` per-stroke anchoring `patternTransform: translate(beginPoint.x, beginPoint.y) scale(0.5, 0.5)`, deterministic phase offset $\phi$, compact 100px diagonal vector at 45°, complete elimination of location/camera-zoom color locking, translation and SVG export parity |
 | **Magnetic Alignment Guides & Object Snapping (Smart Guides)** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `blueboard/chunks/BoardEditorComponent-852bcd1f.*.js`, `BoardEditorComponent-3257753e.*.js`, `44315.*.js` | Lines 200–213, Lines 6 & 16 | Modules 852bcd1f (functions T, L, B, O, H, K, R), 3257753e, 422723, 386294. SimpleAlignment (edges and centers), PositionAlignment (gap spacing), dxAdjusted/dyAdjusted, screen-invariant threshold $\tau = 8/\text{scale}$, break-away threshold $14/\text{scale}$, Alt key bypass, SVG guide lines, EnableAlignmentSnapping ECS flag |
 | **Rebuilt Highlighter Engine & QuickBar Removal** | `C:\Program Files\PdfCraft\pdfcraft.exe` & `storytold/pdfcraft` | `crates/ui-egui/src/comments.rs`, `crates/render/src/text.rs`, `crates/render/src/raster.rs` | Lines 184–222, 271–284, 3269–3277 | PdfCraft `CommentTool::Highlight` parity, total elimination of Type 1 text-selection quickbar (`#wb-pdf-text-toolbar`) and in-page highlight annotations, nearest glyph search with 3.0x vertical penalty, merged line rectangles, unified InkStrokeEntity with zIndex 90, mixBlendMode multiply/screen, full eraser & spatial document anchoring parity |
+| **Lasso Over PDFs, Pure Black/White Swatches & Reaction Stamps** | `ev_831acd44c31a321e3a17ab3924bd5869f9570d8df2628d65420e4a83373549de` | `src/tools/LassoTool.ts`, `src/components/canvas/SelectionOverlay.tsx`, `src/store/inkingStore.ts`, `src/components/toolbar/PenPopover.tsx`, `src/canvas/sceneGraph.ts`, `src/components/canvas/ReactionWidget.tsx`, `src/tools/ExportEngine.ts` | Commits `69642c6`, `5020ae4`, `2915009` | `LassoToolEngine` (`maxClientDragDistance`, full `stroke.points` loop, 4-corner PDF containment), `SelectionOverlay` (`topOrder > maxSelectedOrder` & `topEntity.type !== 'pdf_document'`), `PEN_COLOR_SWATCHES` (`#000000` Black, `#FFFFFF` White), `ReactionKind` (`smile`, `star`, `fire`), transparent `ReactionWidget` (`size * 0.78`), `ExportEngine` reaction `emojiMap` |
 
 
 ---
@@ -1037,11 +1038,32 @@ Quality Gates & Execution Steps:
 
 ---
 
+### Milestone 44: Multi-Object Lasso Over PDFs, Pure Black/White Swatches & Reaction Stamp Fixes
+> **Retroactive Documentation:** Implemented on `main` via commits `69642c6`, `5020ae4`, and `2915009` (George Ashraf, 2026-12-15) and documented in `.specify/specs/044-lasso-pdf-palette-reactions-fixes/`.
+
+- [x] **44.1 Multi-Object Lasso Selection & Drag Preservation Over PDF Layers (`69642c6` — `src/tools/LassoTool.ts`, `src/components/canvas/SelectionOverlay.tsx`):**
+  - Track `maxClientDragDistance` in `LassoToolEngine` (`onPointerDown`, `onPointerMove`, `onPointerUp`, `cleanup`) so closed-loop lassos returning near `startClientPt` are not misclassified as single-click taps (`maxDragDistance < 6 || this.rawPoints.length < 3`).
+  - Iterate every point in `stroke.points` in `hitTestPolygon()` instead of sampling with `step`, ensuring short or sparse strokes are never skipped.
+  - Require all four bounding-box corners (`pdfCorners.every(...)`) inside the lasso polygon before selecting `pdf_document` or `pdf_*` image layers, preventing foreground lassos over a PDF from capturing the PDF.
+  - In `SelectionOverlay.tsx` (`handleBodyPointerDown`), compare `topOrder` against `maxSelectedOrder` in `sceneStore.getAllEntities()` and restrict selection transfer to `topEntity.type !== 'pdf_document' && !isTopLocked && topOrder > maxSelectedOrder`, preventing foreground drags over a PDF from transferring selection downward.
+- [x] **44.2 Pure Black & White Pen Palette Swatches (`5020ae4` — `src/store/inkingStore.ts`, `src/components/toolbar/PenPopover.tsx`):**
+  - Update `PEN_COLOR_SWATCHES` in `src/store/inkingStore.ts`: change `Black` from `#1F1F1F` to `#000000` (`highContrastColor: '#FFFFFF'`) and replace `Light Gray` (`#EBEBEB`) with `White` (`#FFFFFF`).
+  - Update the selected swatch inner dot contrast check in `src/components/toolbar/PenPopover.tsx` to `swatch.color === '#000000' || swatch.color === '#1F1F1F' || isRainbow ? '#FFFFFF' : '#1F1F1F'`.
+- [x] **44.3 Transparent Reaction Stamps & Smile/Star/Fire Rendering (`2915009` — `src/canvas/sceneGraph.ts`, `src/components/canvas/ReactionWidget.tsx`, `src/tools/ExportEngine.ts`):**
+  - Extend `ReactionKind` in `src/canvas/sceneGraph.ts` to include `'smile' | 'star' | 'fire'` alongside `'like' | 'heart' | 'check' | 'question' | 'celebrate'`.
+  - Update `src/components/canvas/ReactionWidget.tsx`: remove the white circle container (`borderRadius: '50%'`, `backgroundColor: '#FFFFFF'`, `boxShadow`) in favor of `backgroundColor: 'transparent'`, increase `iconSize` to `Math.max(20, size * 0.78)`, and render `smile` (`😊`), `star` (`⭐`), and `fire` (`🔥`) in `renderIcon`.
+  - Add `smile: '😊'`, `star: '⭐'`, and `fire: '🔥'` to `emojiMap` in `src/tools/ExportEngine.ts` (`case 'reaction':`).
+- [x] **44.4 Documentation Sync & Build Verification:**
+  - Author Spec Kit artifacts under `.specify/specs/044-lasso-pdf-palette-reactions-fixes/` (`spec.md`, `plan.md`, `tasks.md`) and update `Plan.md`.
+  - Verify `npm run build` succeeds with 0 TypeScript/Vite errors across renderer and electron targets. *(Note: No `scratch/test_milestone44_*.js` regression script has been authored yet.)*
+
+---
+
 ## 4. Session Handoff & Resume Tracker
 > **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
 
-- **Last Completed Sub-Task:** `Milestone 43 Approved (Phase 3 Review Passed): Pen 1–5 defaults set to #EC008C / #914BB8 / #7EC400 / #3ECCFD / #000000 at 4px with slot-based tooltips; pen/highlighter/laser/eraser preferences persist in localStorage (openwhiteboard_inking_preferences_v1) with per-field validation and immediate write-through; board lifecycle uses resetSessionToolState(). 12/12 M43 assertions, 27/27 M42 assertions, 11/11 M38 suites pass, npm run build clean.`
-- **Current Active Sub-Task:** `Milestone 43 Complete & Approved. Ready for Milestone 44.`
-- **Active Spec Kit Path:** `.specify/specs/043-pen-defaults-tool-persistence/tasks.md`
-- **Next Recommended Action for Gemini (agy):** *Await the next feature or bugfix milestone request from the user.*
-- **Next Recommended Action for OpenCode:** `Await Milestone 44 planning.`
+- **Last Completed Sub-Task:** `Milestone 44 Documented (Commits 69642c6, 5020ae4, 2915009): Multi-object lasso selection over PDF layers, pure #000000/#FFFFFF palette swatches, and transparent ReactionWidget with Smile/Star/Fire rendering & ExportEngine parity documented in Spec Kit (044) and Plan.md. npm run build passes cleanly (0 errors).`
+- **Current Active Sub-Task:** `Milestone 44 Documented. Ready for Milestone 45.`
+- **Active Spec Kit Path:** `.specify/specs/044-lasso-pdf-palette-reactions-fixes/tasks.md`
+- **Next Recommended Action for Gemini (agy):** *Await the next feature or bugfix milestone request from the user (or optionally plan automated regression tests in scratch/test_milestone44_*.js if requested).*
+- **Next Recommended Action for OpenCode:** `Await Milestone 45 planning.`
