@@ -1131,8 +1131,8 @@ Quality Gates & Execution Steps:
 ## 4. Session Handoff & Resume Tracker
 > **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
 
-- **Last Completed Sub-Task:** `Milestone 46 Complete: Select tool click/marquee parity over PDFs (PDF page bodies pass pointerdown to SelectTool; PDFs select only via header or full 4-corner marquee; foreground ink/notes always win hit testing), PDF imports at clamped CSS-DPI natural width, and PDF header streamlined to badge/title/page-count (Fit Width, Lock, Delete removed; locked headers still selectable). 19/19 M46 checks, 50/50 M41 checks pass, npm run build clean.`
-- **Current Active Sub-Task:** `Milestone 46 Complete. Ready for Milestone 47.`
+- **Last Completed Sub-Task:** `Milestone 46 Approved (Phase 3 Review Passed): Select tool click/marquee parity over PDFs (PDF page bodies pass pointerdown to SelectTool; PDFs select only via header or full 4-corner marquee; foreground ink/notes always win hit testing), PDF imports at clamped CSS-DPI natural width (zIndex 70), and PDF header streamlined to badge/title/page-count (Fit Width, Lock, Delete removed; locked headers still selectable). 19/19 M46 checks, 50/50 M41 checks pass, npm run build clean.`
+- **Current Active Sub-Task:** `Milestone 46 Complete & Approved. Ready for Milestone 47.`
 - **Active Spec Kit Path:** `.specify/specs/047-precision-zoom-and-live-thumbnails/tasks.md`
 - **Next Recommended Action for Gemini (agy):** *Conduct Phase 3 Architectural Review & Sign-Off once OpenCode completes Milestone 47 (then proceed to Milestone 48).*
 - **Next Recommended Action for OpenCode:** `Execute Milestone 47 following .specify/specs/047-precision-zoom-and-live-thumbnails/tasks.md.`
