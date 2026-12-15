@@ -48,6 +48,7 @@ export { LockIcon } from './LockIcon';
 export { UnlockIcon } from './UnlockIcon';
 export { ExportIcon } from './ExportIcon';
 export { SearchIcon } from './SearchIcon';
+export { GitHubIcon } from './GitHubIcon';
 export { DuplicateIcon } from './DuplicateIcon';
 export { CopyIcon } from './CopyIcon';
 export { EditIcon } from './EditIcon';

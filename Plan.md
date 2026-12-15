@@ -10,7 +10,8 @@ This project operates on a strict **Dual-Agent Architecture** governed by **GitH
 ┌────────────────────────────────────────────────────────┐
 │  Agent Alpha: Gemini 3.8 Flash (agy CLI)                │
 │  Role: Architect, REA Investigator & Reviewer          │
-│  Tools: REA (mcp/rea), Web Search, docs-guard          │
+│  Tools: REA (mcp/rea), Web Search, docs-guard,         │
+│         vercel-react-best-practices, vercel-optimize   │
 │  Scope: Reverse engineering, milestone planning,       │
 │         spec.md / plan.md / tasks.md authoring,         │
 │         and Phase 3 Architectural Review & Sign-Off.   │
@@ -21,7 +22,8 @@ This project operates on a strict **Dual-Agent Architecture** governed by **GitH
 ┌────────────────────────────────────────────────────────┐
 │  Agent Beta: DeepSeek V4.1 Flash (OpenCode)            │
 │  Role: Lead Implementer, Test Author & Builder         │
-│  Tools: clean-code-guard, test-guard, docs-guard, git  │
+│  Tools: clean-code-guard, test-guard, docs-guard, git, │
+│         vercel-react-best-practices, vercel-optimize   │
 │  Scope: Writing code in src/, test scripts in scratch/,│
 │         verifying npm run build, checking off tasks,   │
 │         and committing/pushing to GitHub.              │
@@ -1059,11 +1061,77 @@ Quality Gates & Execution Steps:
 
 ---
 
+### Milestone 45: Shell UX, Shortcuts Guide & Tool-Switch Deselection
+> **Spec Kit:** `.specify/specs/045-shell-shortcuts-tool-deselect/`
+
+- [x] **45.1 Board Picker GitHub Repository Link (`src/assets/icons/GitHubIcon.tsx`, `src/assets/icons/index.ts`, `src/components/home/BoardGalleryHeader.tsx`):**
+  - Add `GitHubIcon` SVG component and export from `src/assets/icons/index.ts`.
+  - Add external GitHub repo link (`https://github.com/peterhany4/open-whiteboard`, `target="_blank" rel="noopener noreferrer"`) in `BoardGalleryHeader.tsx` (`WebkitAppRegion: 'no-drag'`), verified compatible with Electron `setWindowOpenHandler` (`shell.openExternal`).
+- [x] **45.2 Whiteboard Shortcuts & Gestures Popover (`src/tools/ShortcutEngine.ts`, `src/components/header/TopBar.tsx`):**
+  - Expand `ShortcutEngine` with `getShortcutCatalog()` categorized into `Tools`, `Selection & Editing`, and `Canvas, Zoom & Ruler` covering all implemented shortcuts and pointer gestures (including `Alt+W`, `Alt+X`, `Middle-Click+Drag`, `Alt+Drag` alignment bypass, `Space+Drag`, `Right-Click+Drag`, `Ctrl+Wheel`, `Ctrl++/-`, `Ctrl+Z/Y/A/C/V/D`, `Delete/Backspace`, `Escape`, Ruler `Wheel`/`Shift+Wheel`), keeping `getRegisteredShortcuts()` backwards-compatible.
+  - Add a click-to-toggle Keyboard Shortcuts icon button and Fluent Acrylic popover (`#wb-shortcuts-btn`, `#wb-shortcuts-popover`) in `TopBar.tsx` with outside-click and `Escape` dismissal.
+- [x] **45.3 Auto-Deselect Active Selection on Pen / Drawing Tool Switch (`src/store/inkingStore.ts`):**
+  - In `inkingStore.selectTool(tool)`, call `selectionStore.clearSelection()` whenever switching to `Pen1`–`Pen5`, `Highlighter`, `Laser`, `Eraser`, or `FreeformLasso`, while preserving selection on `Select`, `Hand`, and `Ruler` toggles.
+- [x] **45.4 Quality Gates, Automated Verification, Build & Git Sync:**
+  - Run `clean-code-guard` on modified `src/` files.
+  - Author `scratch/test_milestone45_shell_shortcuts_deselect.js` and audit with `test-guard`.
+  - Run `node scratch/test_milestone45_shell_shortcuts_deselect.js`, `node scratch/test_milestone38_copy_paste_altx.js`, and `npm run build` (0 errors).
+  - Update `Plan.md` checkboxes & Section 4, run `docs-guard`, and commit/push.
+  - **Verification:** Milestone 45 suite (7 groups: catalog structure/coverage, 11-shortcut backwards compatibility, 9-tool auto-deselect, Select/Hand/Ruler preservation, Esc guide guard, shell source wiring) passes; Milestone 38 suite passes all 11 groups; `npm run build` succeeds with 0 renderer/electron errors.
+
+---
+
+### Milestone 46: Select Tool Over PDFs & PDF Header Streamlining
+> **Spec Kit:** `.specify/specs/046-select-over-pdf-and-header-cleanup/`
+
+- [ ] **46.1 Normal Select Tool Parity Over PDF Layers (`src/canvas/CanvasViewport.tsx`, `src/tools/SelectTool.ts`, `src/components/canvas/PDFDocumentWidget.tsx`):**
+  - In `CanvasViewport.tsx` (`insertPdfDocument`), set initial `zIndex: 70` (below highlighters at `90` and pen strokes at `200`).
+  - In `CanvasViewport.tsx` (`handlePointerDown` for `Select`), remove `[id^="pdf-"], [id^="wb-pdf-"]` from the blanket `isInteractive` block (keeping `.wb-pdf-header`) so rectangular marquee drags start cleanly over PDF pages.
+  - In `SelectTool.ts`, require full 4-corner marquee enclosure (`b.minX >= box.minX && b.maxX <= box.maxX && b.minY >= box.minY && b.maxY <= box.maxY`) for `pdf_document` and `pdf_*` image layers in `hitTestMarquee` (matching `LassoTool.ts`), and prioritize foreground non-PDF entities over PDF layers in `findTopEntityAtPoint`.
+  - In `PDFDocumentWidget.tsx`, remove page-body PDF auto-selection from `handlePointerDown` and gate `PDFPageItem` text selection to `e.altKey || e.detail >= 2` so normal clicks and marquee drags over annotated PDF text flow to `SelectTool`.
+- [ ] **46.2 Natural PDF Upload Width & Header Button Cleanup (`src/canvas/CanvasViewport.tsx`, `src/components/canvas/PDFDocumentWidget.tsx`):**
+  - In `insertPdfDocument`, compute `targetWidth = Math.min(1400, Math.max(420, Math.round(firstVp.width * (96 / 72))))` instead of hardcoded `600`.
+  - In `PDFDocumentWidget.tsx`, remove `handleToggleFitWidth`, `handleToggleLock`, `handleDelete`, and the Fit Width, Lock/Unlock, and Delete buttons from `.wb-pdf-header` (since Lock and Delete already exist in `SelectionOverlay`'s floating action bar).
+  - Update `handleHeaderPointerDown` to select `docEntity.id` on click even when `isLocked === true` (without dragging), keeping locked PDFs unlockable/deletable via `SelectionOverlay`.
+- [ ] **46.3 Quality Gates, Automated Verification, Build & Git Sync:**
+  - Run `clean-code-guard` on modified `src/` files.
+  - Author `scratch/test_milestone46_select_pdf_header.js` and audit with `test-guard`.
+  - Run `node scratch/test_milestone46_select_pdf_header.js`, `node scratch/test_milestone41_highlighter_rebuild.js`, and `npm run build` (0 errors).
+  - Update `Plan.md` checkboxes & Section 4, run `docs-guard`, and commit/push.
+
+---
+
+### Milestone 47: Precision Zoom Controls & Reliable Board Picker Thumbnails
+> **Spec Kit:** `.specify/specs/047-precision-zoom-and-live-thumbnails/`
+
+- [ ] **47.1 Fine-Grained Zoom Controls (`src/store/canvasStore.ts`, `src/canvas/CanvasViewport.tsx`, `src/components/hud/ZoomHUD.tsx`):**
+  - Reduce `ZOOM_STEP` in `canvasStore.ts` from `1.25` to `1.10` and add `setZoom(targetScale, centerScreenPt?, viewportRect?)`.
+  - Normalize `e.deltaMode` in `CanvasViewport.tsx` (`handleWheel`) and tune `Ctrl + Wheel` sensitivity to `Math.pow(1.0007, -delta)` (`Math.pow(1.0002, -delta)` with `e.shiftKey`).
+  - Add a click-to-toggle Zoom Popover on the `{zoomPercent}%` pill in `ZoomHUD.tsx` with a zoom slider, editable `%` input, quick presets (`50%`–`200%`), and `Reset to 100%`.
+- [ ] **47.2 Live Non-Empty Board Picker Thumbnails (`src/tools/ExportEngine.ts`, `src/store/boardStore.ts`):**
+  - Add `case 'pdf_document':` to `ExportEngine.renderEntityToCanvas()` with bounded-timeout Page-1 PDF rasterization in `generateThumbnail()`, frame multi-page PDF thumbnail bounds around Page 1 + annotations, and enforce minimum thumbnail stroke width (`Math.max(stroke.width, 1.25 / scale)`).
+  - Fix `boardStore.ts` `beforeunload` to fall back to `this.state.boards.find((b) => b.id === id)?.thumbnailDataUrl` before `localStorage` (preventing 5MB-quota PDF/large boards from wiping `thumbnailDataUrl` to `''`), and backfill missing thumbnails for non-empty boards.
+- [ ] **47.3 Quality Gates, Automated Verification, Build & Git Sync:**
+  - Run `clean-code-guard` on modified `src/` files.
+  - Author `scratch/test_milestone47_zoom_thumbnails.js` and audit with `test-guard`.
+  - Run `node scratch/test_milestone47_zoom_thumbnails.js`, `node scratch/test_milestone42_persistence_clipboard.js`, and `npm run build` (0 errors).
+  - Update `Plan.md` checkboxes & Section 4, run `docs-guard`, and commit/push.
+
+---
+
+### Milestone 48: Post-Feature React & Bundle Optimization Pass (Planned — Upcoming)
+> **Skills Gate:** `vercel-react-best-practices`, `vercel-optimize` (`~\.agents\skills\`)
+- [ ] **48.1 Audit & Optimize React Re-Renders, Code Splitting & Web Deployment:**
+  - Run `vercel-react-best-practices` audit across `CanvasViewport`, `CanvasEntities`, `PDFDocumentWidget`, `BoardGallery`, and Zustand/external stores to eliminate unnecessary re-renders and async waterfalls.
+  - Address Vite's `>500 kB` main chunk warning via dynamic imports / `manualChunks` (`pdfjs-dist`, `BoardGallery`, export engine) and audit `vercel.json` / static asset caching via `vercel-optimize`.
+
+---
+
 ## 4. Session Handoff & Resume Tracker
 > **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
 
-- **Last Completed Sub-Task:** `Milestone 44 Documented (Commits 69642c6, 5020ae4, 2915009): Multi-object lasso selection over PDF layers, pure #000000/#FFFFFF palette swatches, and transparent ReactionWidget with Smile/Star/Fire rendering & ExportEngine parity documented in Spec Kit (044) and Plan.md. npm run build passes cleanly (0 errors).`
-- **Current Active Sub-Task:** `Milestone 44 Documented. Ready for Milestone 45.`
-- **Active Spec Kit Path:** `.specify/specs/044-lasso-pdf-palette-reactions-fixes/tasks.md`
-- **Next Recommended Action for Gemini (agy):** *Await the next feature or bugfix milestone request from the user (or optionally plan automated regression tests in scratch/test_milestone44_*.js if requested).*
-- **Next Recommended Action for OpenCode:** `Await Milestone 45 planning.`
+- **Last Completed Sub-Task:** `Milestone 45 Shell UX, Shortcuts Guide & Tool-Switch Deselection (45.1–45.4): added GitHubIcon + board picker repo link, getShortcutCatalog() with TopBar Fluent Acrylic shortcuts popover (#wb-shortcuts-btn / #wb-shortcuts-popover, outside-click + Escape dismissal), and selectionStore.clearSelection() on pen/highlighter/laser/eraser/lasso tool switches. Authored scratch/test_milestone45_shell_shortcuts_deselect.js; Milestone 38 regression suite green; npm run build 0 errors.`
+- **Current Active Sub-Task:** `Milestone 45 Implementation Complete — Awaiting Phase 3 Architectural Review & Sign-Off (45.1–45.4 checked off).`
+- **Active Spec Kit Path:** `.specify/specs/045-shell-shortcuts-tool-deselect/tasks.md`
+- **Next Recommended Action for Gemini (agy):** *Audit the Milestone 45 commit diff against spec.md/plan.md/tasks.md, independently re-run `node scratch/test_milestone45_shell_shortcuts_deselect.js`, `node scratch/test_milestone38_copy_paste_altx.js`, and `npm run build`, then sign off (APPROVED) or issue a targeted Fix Brief.*
+- **Next Recommended Action for OpenCode:** `Await Milestone 45 sign-off or Fix Brief; on approval proceed to Milestone 46 following .specify/specs/046-select-over-pdf-and-header-cleanup/tasks.md.`

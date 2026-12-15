@@ -14,6 +14,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
+import { selectionStore } from './selectionStore';
 
 export type PenSlot = 'Pen1' | 'Pen2' | 'Pen3' | 'Pen4' | 'Pen5' | 'PenEffect';
 export type InkingTool = 'Select' | 'Hand' | PenSlot | 'Highlighter' | 'Laser' | 'Eraser' | 'Ruler' | 'FreeformLasso';
@@ -121,6 +122,21 @@ export const INKING_PREFS_STORAGE_KEY = 'openwhiteboard_inking_preferences_v1';
 const PEN_SLOTS: PenSlot[] = ['Pen1', 'Pen2', 'Pen3', 'Pen4', 'Pen5', 'PenEffect'];
 const PEN_ARROW_MODES: PenArrowMode[] = ['NoArrow', 'InkSingleArrow', 'InkDoubleArrow'];
 const ERASER_MODES: EraserMode[] = ['PointEraser', 'StrokeEraser'];
+
+/**
+ * Drawing, erasing, and lasso tools replace whatever was selected, so the
+ * floating selection box and context bar must not linger over the canvas.
+ * Select, Hand, and the Ruler toggle keep the current selection intact.
+ */
+function clearsSelectionOnToolSwitch(tool: InkingTool): boolean {
+  return (
+    tool.startsWith('Pen') ||
+    tool === 'Highlighter' ||
+    tool === 'Laser' ||
+    tool === 'Eraser' ||
+    tool === 'FreeformLasso'
+  );
+}
 
 // Default initial state according to Module 786285 / 578889: Select Tool is default on board entry!
 const storedInkWithTouch =
@@ -340,6 +356,9 @@ export const inkingStore = {
     }
 
     const isPenSlot = tool.startsWith('Pen');
+    if (clearsSelectionOnToolSwitch(tool)) {
+      selectionStore.clearSelection();
+    }
     currentState = {
       ...currentState,
       selectedTool: tool,

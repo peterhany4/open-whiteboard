@@ -1,7 +1,7 @@
 import React from 'react';
 import { useBoardStore, boardStore } from '../../store/boardStore';
 import { useTheme } from '../../theme';
-import { SearchIcon, DismissIcon, SunIcon, MoonIcon } from '../../assets/icons';
+import { SearchIcon, DismissIcon, SunIcon, MoonIcon, GitHubIcon } from '../../assets/icons';
 import { WindowControls } from '../electron/WindowControls';
 
 export const BoardGalleryHeader: React.FC = () => {
@@ -228,6 +228,36 @@ export const BoardGalleryHeader: React.FC = () => {
         >
           {boards.length} {boards.length === 1 ? 'whiteboard' : 'whiteboards'}
         </span>
+
+        {/* GitHub Repository External Link */}
+        <a
+          href="https://github.com/peterhany4/open-whiteboard"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Open GitHub Repository"
+          aria-label="GitHub Repository"
+          style={{
+            width: '36px',
+            height: '36px',
+            borderRadius: '6px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: 'var(--wb-text-primary)',
+            textDecoration: 'none',
+            transition: 'background-color 0.15s ease',
+            WebkitAppRegion: 'no-drag' as any,
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.backgroundColor =
+              mode === 'Dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.backgroundColor = 'transparent';
+          }}
+        >
+          <GitHubIcon size={18} />
+        </a>
 
         {/* Theme Toggle Button */}
         <button

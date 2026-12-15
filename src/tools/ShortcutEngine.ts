@@ -15,6 +15,8 @@
  * | `Escape`              | Clear Selection / Return to Select Tool  |
  * | `Ctrl+C`              | Copy Selected Objects                    |
  * | `Ctrl+V`              | Paste Objects                            |
+ *
+ * Canvas pointer/wheel gestures are documented in `getShortcutCatalog()`.
  */
 
 import { inkingStore } from '../store/inkingStore';
@@ -27,6 +29,18 @@ export interface ShortcutDefinition {
   key: string;
   description: string;
   badge: string;
+}
+
+export type ShortcutCategory = 'Tools' | 'Selection & Editing' | 'Canvas, Zoom & Ruler';
+
+export interface ShortcutCatalogEntry {
+  badge: string;
+  description: string;
+}
+
+export interface ShortcutCatalogGroup {
+  category: ShortcutCategory;
+  shortcuts: ShortcutCatalogEntry[];
 }
 
 export class ShortcutEngine {
@@ -44,6 +58,15 @@ export class ShortcutEngine {
       anyEl.getAttribute?.('role') === 'textbox' ||
       Boolean(anyEl.classList?.contains?.('canvas-text-input'))
     );
+  }
+
+  /**
+   * The TopBar shortcuts guide owns Escape dismissal while it is mounted.
+   * Its stable `#wb-shortcuts-popover` id keeps this check decoupled from React state.
+   */
+  private isShortcutsGuideOpen(): boolean {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return false;
+    return Boolean(document.getElementById('wb-shortcuts-popover'));
   }
 
   private handleKeyDown = (e: KeyboardEvent) => {
@@ -212,6 +235,8 @@ export class ShortcutEngine {
 
       // Escape: Clear Selection / Return to Select Tool
       if (key === 'escape' || code === 'Escape' || keyCode === 27) {
+        // The shortcuts guide dismisses itself on Escape; do not clear selection behind it
+        if (this.isShortcutsGuideOpen()) return;
         e.preventDefault();
         e.stopPropagation();
         if (e.stopImmediatePropagation) e.stopImmediatePropagation();
@@ -273,6 +298,53 @@ export class ShortcutEngine {
       }
     }
   };
+
+  /**
+   * Complete, categorized reference of every keyboard shortcut and canvas
+   * modifier gesture implemented by the engine, viewport, overlays, and ruler.
+   */
+  public getShortcutCatalog(): ShortcutCatalogGroup[] {
+    return [
+      {
+        category: 'Tools',
+        shortcuts: [
+          { badge: 'Alt+W', description: 'Pen tool' },
+          { badge: 'Alt+X', description: 'Eraser tool' },
+          { badge: 'Middle-Click+Drag', description: 'Quick erase strokes' },
+        ],
+      },
+      {
+        category: 'Selection & Editing',
+        shortcuts: [
+          { badge: 'Click', description: 'Select an object' },
+          { badge: 'Shift/Ctrl+Click', description: 'Add to or remove from selection' },
+          { badge: 'Drag', description: 'Move selected objects' },
+          { badge: 'Alt+Drag', description: 'Move without alignment snapping' },
+          { badge: 'Ctrl+A', description: 'Select all objects' },
+          { badge: 'Ctrl+C', description: 'Copy selected objects' },
+          { badge: 'Ctrl+V', description: 'Paste objects' },
+          { badge: 'Ctrl+D', description: 'Duplicate selected objects' },
+          { badge: 'Delete / Backspace', description: 'Delete selected objects' },
+          { badge: 'Ctrl+Z', description: 'Undo' },
+          { badge: 'Ctrl+Y / Ctrl+Shift+Z', description: 'Redo' },
+          { badge: 'Escape', description: 'Clear selection / return to Select' },
+        ],
+      },
+      {
+        category: 'Canvas, Zoom & Ruler',
+        shortcuts: [
+          { badge: 'Space+Drag', description: 'Pan the canvas' },
+          { badge: 'Right-Click+Drag', description: 'Pan the canvas' },
+          { badge: 'Mouse Wheel', description: 'Pan the canvas' },
+          { badge: 'Ctrl+Wheel / Pinch', description: 'Zoom at the pointer' },
+          { badge: 'Ctrl++', description: 'Zoom in' },
+          { badge: 'Ctrl+-', description: 'Zoom out' },
+          { badge: 'Ruler Wheel', description: 'Rotate ruler 1°' },
+          { badge: 'Ruler Shift+Wheel', description: 'Rotate ruler 5°' },
+        ],
+      },
+    ];
+  }
 
   public getRegisteredShortcuts(): ShortcutDefinition[] {
     return [

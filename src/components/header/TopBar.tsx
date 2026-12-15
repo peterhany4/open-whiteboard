@@ -20,7 +20,11 @@ import { ExportEngine } from '../../tools/ExportEngine';
 import { useBoardStore, boardStore } from '../../store/boardStore';
 import { sceneStore } from '../../store/sceneStore';
 import { inkingStore, useInkingStore } from '../../store/inkingStore';
+import { shortcutEngine } from '../../tools/ShortcutEngine';
 import { WindowControls } from '../electron/WindowControls';
+
+// Static reference data: the catalog never changes at runtime.
+const SHORTCUT_CATALOG = shortcutEngine.getShortcutCatalog();
 
 export const TopBar: React.FC = () => {
   const { boardTitle, canUndo, canRedo, isSettingsOpen, gridPattern, isEnhanceInkedShapesEnabled, isObjectSnappingEnabled } = useCanvasStore();
@@ -32,6 +36,7 @@ export const TopBar: React.FC = () => {
   const [titleInput, setTitleInput] = useState(boardTitle);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
 
   // Milestone 29.4: Mobile responsive breakpoint (<640px)
   const [isMobile, setIsMobile] = useState(
@@ -48,6 +53,7 @@ export const TopBar: React.FC = () => {
   const titleInputRef = useRef<HTMLInputElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
   const exportRef = useRef<HTMLDivElement>(null);
+  const shortcutsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setTitleInput(boardTitle);
@@ -85,6 +91,32 @@ export const TopBar: React.FC = () => {
     }
     return () => window.removeEventListener('pointerdown', handlePointerDown);
   }, [isExportOpen]);
+
+  // Outside click & Escape dismissal for the Keyboard Shortcuts guide
+  useEffect(() => {
+    if (!isShortcutsOpen) return;
+
+    function handlePointerDown(e: MouseEvent) {
+      if (shortcutsRef.current && !shortcutsRef.current.contains(e.target as Node)) {
+        setIsShortcutsOpen(false);
+      }
+    }
+
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsShortcutsOpen(false);
+      }
+    }
+
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isShortcutsOpen]);
 
   const handleExportPng = async (scale: number) => {
     setIsExporting(true);
@@ -406,6 +438,135 @@ export const TopBar: React.FC = () => {
 
       {/* Right: Export Menu, Settings, Window Controls */}
       <div style={{ display: 'flex', alignItems: 'center', height: '100%', gap: '8px', WebkitAppRegion: 'no-drag' as any }}>
+        {/* Keyboard Shortcuts & Gestures Guide */}
+        <div ref={shortcutsRef} style={{ position: 'relative' }}>
+          <button
+            id="wb-shortcuts-btn"
+            onClick={() => setIsShortcutsOpen((open) => !open)}
+            title="Keyboard Shortcuts & Gestures"
+            aria-label="Keyboard shortcuts and gestures"
+            aria-haspopup="dialog"
+            aria-controls="wb-shortcuts-popover"
+            aria-expanded={isShortcutsOpen}
+            style={{
+              width: '32px',
+              height: '32px',
+              borderRadius: '6px',
+              border: 'none',
+              backgroundColor: isShortcutsOpen ? 'var(--colorNeutralBackground1Hover)' : 'transparent',
+              color: 'var(--colorNeutralForeground1)',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 0,
+              transition: 'background-color 0.12s ease',
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--colorNeutralBackground1Hover)')}
+            onMouseLeave={(e) => {
+              if (!isShortcutsOpen) e.currentTarget.style.backgroundColor = 'transparent';
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <rect x="2" y="5" width="16" height="10" rx="2" stroke="currentColor" strokeWidth="1.5" />
+              <path
+                d="M5 8h1M8 8h1M11 8h1M14 8h1M5 11h1M8 11h1M11 11h1M14 11h1M7.5 13.5h5"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+
+          {isShortcutsOpen && (
+            <div
+              id="wb-shortcuts-popover"
+              role="dialog"
+              aria-label="Keyboard shortcuts and gestures"
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 8px)',
+                right: 0,
+                width: '340px',
+                maxHeight: 'min(70vh, 540px)',
+                overflowY: 'auto',
+                padding: '12px',
+                borderRadius: 'var(--wb-card-border-radius, 8px)',
+                backgroundColor: 'var(--wb-acrylic-background)',
+                backdropFilter: 'var(--wb-acrylic-backdrop-filter)',
+                WebkitBackdropFilter: 'var(--wb-acrylic-backdrop-filter)',
+                border: 'var(--wb-acrylic-border)',
+                boxShadow: 'var(--shadow16)',
+                color: 'var(--colorNeutralForeground1)',
+                zIndex: 1100,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px',
+                animation: 'wbPopoverFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
+              }}
+            >
+              <span
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.5px',
+                  color: 'var(--colorNeutralForeground3)',
+                }}
+              >
+                Keyboard Shortcuts & Gestures
+              </span>
+
+              {SHORTCUT_CATALOG.map((group) => (
+                <section key={group.category} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <span
+                    style={{
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      color: 'var(--colorNeutralForeground1)',
+                      borderBottom: '1px solid var(--colorNeutralStroke1)',
+                      paddingBottom: '4px',
+                    }}
+                  >
+                    {group.category}
+                  </span>
+                  {group.shortcuts.map((shortcut) => (
+                    <div
+                      key={shortcut.badge}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px',
+                      }}
+                    >
+                      <span style={{ fontSize: '12px', color: 'var(--colorNeutralForeground2)', lineHeight: 1.35 }}>
+                        {shortcut.description}
+                      </span>
+                      <kbd
+                        style={{
+                          flexShrink: 0,
+                          fontFamily: 'var(--wb-font-mono, ui-monospace, Consolas, monospace)',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          padding: '2px 6px',
+                          borderRadius: '4px',
+                          border: '1px solid var(--colorNeutralStroke1)',
+                          backgroundColor: 'var(--colorNeutralBackground1)',
+                          color: 'var(--colorNeutralForeground1)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {shortcut.badge}
+                      </kbd>
+                    </div>
+                  ))}
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Export Menu Dropdown */}
         <div ref={exportRef} style={{ position: 'relative' }}>
           <button
