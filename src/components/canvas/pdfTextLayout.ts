@@ -118,6 +118,50 @@ export function findNearestGlyph(
 }
 
 /**
+ * Returns a glyph index only when (x, y) is inside a glyph quad or within a
+ * tight margin around actual PDF text. Blank page margins and large gaps
+ * return null so normal pointer drags fall through to canvas marquee selection.
+ */
+export function findDirectTextGlyph(
+  x: number,
+  y: number,
+  glyphs: PDFGlyphItem[],
+  maxXPad = 6,
+  maxYPad = 4
+): number | null {
+  if (!glyphs || glyphs.length === 0) return null;
+
+  let bestIdx: number | null = null;
+  let bestScore = Infinity;
+
+  for (let i = 0; i < glyphs.length; i++) {
+    const g = glyphs[i];
+    if (quadContains(g.quad, x, y)) {
+      const cx = g.relX + g.width / 2;
+      const cy = g.relY + g.height / 2;
+      const dist = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+      if (dist < bestScore) {
+        bestScore = dist;
+        bestIdx = i;
+      }
+      continue;
+    }
+
+    const dx = x < g.relX ? g.relX - x : x > g.relX + g.width ? x - (g.relX + g.width) : 0;
+    const dy = y < g.relY ? g.relY - y : y > g.relY + g.height ? y - (g.relY + g.height) : 0;
+    if (dx <= maxXPad && dy <= maxYPad) {
+      const score = 1000 + dx + dy * 3.0;
+      if (score < bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+  }
+
+  return bestIdx;
+}
+
+/**
  * Merges the bounding boxes of a range of glyphs into ONE rectangle per line (PdfCraft merged_rects).
  * Produces crisp, continuous vector highlights without ragged stepped edges or kerning gaps.
  */

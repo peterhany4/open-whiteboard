@@ -14,7 +14,7 @@ As a user who writes ink or places objects on top of an unlocked (or locked) PDF
 **Acceptance Scenarios**:
 1. **Given** an unlocked `PDFDocumentEntity` with pen strokes, highlighters, or notes drawn on top of it, **When** the user drags a rectangular marquee over the PDF page (even starting directly on PDF text or blank PDF space), **Then** the foreground strokes/objects inside/intersecting the marquee are selected and the PDF is **not** selected unless the marquee encloses all 4 corners of the PDF.
 2. **Given** an unlocked PDF with foreground strokes/objects on top, **When** single-clicking a stroke/object on the PDF with the `Select` tool, **Then** that foreground object is selected, not the PDF.
-3. **Given** a user wants to select text inside a PDF page, **When** double-clicking (word/line/page) or `Alt + Drag` over PDF text (where no foreground object is hit), **Then** PDF text selection (`ActivePDFSelection`) still activates for `Ctrl+C` copy without stealing normal marquee drags over annotated text.
+3. **Given** a user wants to select text inside a PDF page, **When** clicking and dragging directly over PDF words/sentences (where no foreground ink/object sits on top and `Shift` is not held), **Then** PDF text selection (`ActivePDFSelection`) activates naturally for `Ctrl+C` copy, while drags starting in blank margins/gaps (or with `Shift`) run rectangular marquee selection over annotated ink/objects.
 
 ### User Story 2 — Natural PDF Width & Streamlined PDF Header (Priority: P1)
 As a user importing a PDF, I want the PDF uploaded at its true CSS-DPI natural page width (`viewport.width * 96 / 72`, clamped `[420, 1400]`) so no width-toggle button is needed in the header, and I want the redundant Lock and Delete buttons removed from the PDF header since they already exist in the floating Selection Action Bar.
@@ -34,5 +34,5 @@ As a user importing a PDF, I want the PDF uploaded at its true CSS-DPI natural p
 - **FR-004**: In `PDFDocumentWidget.tsx`:
   - Remove `handleToggleFitWidth`, the Fit Width button, the Lock/Unlock button, and the Delete button from `.wb-pdf-header`.
   - Remove page-body PDF selection (`selectionStore.select(docEntity.id)`) in `PDFDocumentWidget.handlePointerDown`.
-  - Gate `PDFPageItem` text selection to `e.detail >= 2` (multi-click word/line/page) or `e.altKey` (`Alt + Drag`), letting normal single-click and marquee drags pass through to `SelectTool`.
+  - Allow `PDFPageItem` text selection naturally when clicking/dragging directly on PDF text (`findDirectTextGlyph` within tight glyph bounds, or `Alt+Drag` / multi-click) while yielding to foreground objects (`findTopEntityAtPoint`), blank margins/gaps, and `Shift+Drag` so both PDF text copying and marquee selection over PDFs work seamlessly.
   - Allow `handleHeaderPointerDown` to select a locked PDF on click (while skipping drag capture when `isLocked`).

@@ -16,6 +16,7 @@ import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { findTopEntityAtPoint, isPdfBackgroundEntity, selectTool } from '../src/tools/SelectTool';
+import { findDirectTextGlyph, type PDFGlyphItem } from '../src/components/canvas/pdfTextLayout';
 import { sceneStore } from '../src/store/sceneStore';
 import { selectionStore } from '../src/store/selectionStore';
 import type {
@@ -325,11 +326,36 @@ export function runAllTests() {
     assert.ok(widgetSource.includes('className="wb-pdf-header"'));
   });
 
-  check('5.3 page-body text selection is gated to Alt+Drag or multi-click', () => {
-    const gateIndex = widgetSource.indexOf('if (!e.altKey && e.detail < 2) return;');
-    const glyphReadIndex = widgetSource.indexOf('const glyphs = glyphsRef.current;', gateIndex);
-    assert.ok(gateIndex >= 0, 'Single clicks must return before any text-selection work');
-    assert.ok(glyphReadIndex > gateIndex, 'Glyph lookup must happen only after the gate');
+  check('5.3 page-body text selection works directly on PDF text while yielding to ink/margins/Shift', () => {
+    const sampleGlyphs: PDFGlyphItem[] = [
+      {
+        index: 0,
+        char: 'H',
+        relX: 100,
+        relY: 120,
+        width: 12,
+        height: 16,
+        lineIndex: 0,
+        wordIndex: 0,
+        hasSpaceBefore: false,
+        quad: [
+          [100, 120],
+          [112, 120],
+          [112, 136],
+          [100, 136],
+        ],
+      },
+    ];
+    assert.equal(findDirectTextGlyph(106, 128, sampleGlyphs), 0, 'Direct click on glyph must match');
+    assert.equal(findDirectTextGlyph(20, 128, sampleGlyphs), null, 'Blank margin must fall through to marquee');
+    assert.equal(findDirectTextGlyph(106, 200, sampleGlyphs), null, 'Far vertical gap must fall through to marquee');
+
+    const fgCheckIndex = widgetSource.indexOf('findTopEntityAtPoint(worldPt, 8)');
+    const directTextIndex = widgetSource.indexOf('findDirectTextGlyph(relX, relY, glyphs)');
+    const stopPropIndex = widgetSource.indexOf('e.stopPropagation();', directTextIndex);
+    assert.ok(widgetSource.includes('if (e.shiftKey) return;'), 'Shift+Drag must force marquee');
+    assert.ok(fgCheckIndex >= 0 && directTextIndex > fgCheckIndex, 'Foreground objects must win over PDF text');
+    assert.ok(stopPropIndex > directTextIndex, 'Event propagation must stop only after direct text hit');
   });
 
   check('5.4 header clicks select locked PDFs and skip drag capture when locked', () => {

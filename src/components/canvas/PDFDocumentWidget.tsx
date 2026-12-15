@@ -24,6 +24,8 @@ import { selectionStore, useSelectionStore } from '../../store/selectionStore';
 import { historyManager } from '../../canvas/history';
 import { useInkingStore } from '../../store/inkingStore';
 import { canvasStore } from '../../store/canvasStore';
+import { screenToWorld } from '../../canvas/camera';
+import { findTopEntityAtPoint } from '../../tools/SelectTool';
 import { pdfTextRegistry, type PDFTextLine } from '../../canvas/pdfTextRegistry';
 import { dataUrlToUint8Array } from '../../canvas/pdfBytes';
 import {
@@ -39,6 +41,7 @@ if (typeof window !== 'undefined' && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
 
 import {
   extractPageGlyphs,
+  findDirectTextGlyph,
   findNearestGlyph,
   computeMergedLineRects,
   getWordRangeAt,
@@ -244,9 +247,8 @@ const PDFPageItem: React.FC<PDFPageItemProps> = memo(
 
     const handlePointerDown = (e: React.PointerEvent) => {
       if (e.button !== 0 || !isSelectTool) return;
-      // Single clicks and marquee drags flow through to the canvas SelectTool.
-      // Only Alt+Drag or multi-click (word/line/page) engages PDF text selection.
-      if (!e.altKey && e.detail < 2) return;
+      // Shift+Drag forces canvas marquee selection even when starting over text.
+      if (e.shiftKey) return;
 
       const glyphs = glyphsRef.current;
       if (!glyphs || glyphs.length === 0) return;
@@ -254,15 +256,45 @@ const PDFPageItem: React.FC<PDFPageItemProps> = memo(
       const card = cardRef.current;
       if (!card) return;
 
+      // Foreground ink strokes and objects on top of the PDF always win single-clicks.
+      const viewportRect =
+        typeof document !== 'undefined'
+          ? document.getElementById('canvasViewPort')?.getBoundingClientRect()
+          : undefined;
+      const worldPt = screenToWorld(
+        { x: e.clientX, y: e.clientY },
+        canvasStore.getState().camera,
+        viewportRect
+      );
+      if (findTopEntityAtPoint(worldPt, 8)) {
+        return;
+      }
+
+      const cRect = card.getBoundingClientRect();
+      const relX = (e.clientX - cRect.left) * (width / cRect.width);
+      const relY = (e.clientY - cRect.top) * (height / cRect.height);
+
+      // Only engage text selection when pressing directly on PDF text (or Alt/multi-click);
+      // blank margins/gaps bubble through to CanvasViewport for marquee selection.
+      const directIdx = findDirectTextGlyph(relX, relY, glyphs);
+      if (directIdx === null && !e.altKey && e.detail < 2) {
+        isDraggingRef.current = false;
+        onSelectionChange(null);
+        return;
+      }
+
+      const nearestIdx = directIdx ?? findNearestGlyph(relX, relY, glyphs);
+      if (nearestIdx === null) {
+        isDraggingRef.current = false;
+        onSelectionChange(null);
+        return;
+      }
+
       e.stopPropagation();
       e.preventDefault();
       try {
         card.setPointerCapture(e.pointerId);
       } catch {}
-
-      const cRect = card.getBoundingClientRect();
-      const relX = (e.clientX - cRect.left) * (width / cRect.width);
-      const relY = (e.clientY - cRect.top) * (height / cRect.height);
 
       const now = Date.now();
       let clicks = 1;
@@ -277,13 +309,6 @@ const PDFPageItem: React.FC<PDFPageItemProps> = memo(
       clickCountRef.current = clicks;
       lastClickTimeRef.current = now;
       lastClickPosRef.current = { x: relX, y: relY };
-
-      const nearestIdx = findNearestGlyph(relX, relY, glyphs);
-      if (nearestIdx === null) {
-        isDraggingRef.current = false;
-        onSelectionChange(null);
-        return;
-      }
 
       isDraggingRef.current = true;
 

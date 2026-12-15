@@ -26,7 +26,7 @@ description: "Task checklist for Milestone 46: Select Tool Over PDFs & PDF Heade
 ## Phase 2: PDF Header Cleanup & Locked Header Selectability
 
 - [x] T004 In `src/components/canvas/PDFDocumentWidget.tsx`, remove `handleToggleFitWidth`, `handleToggleLock`, `handleDelete`, and the right-side action buttons (Fit Width, Lock/Unlock, Delete) from `.wb-pdf-header`.
-- [x] T005 In `src/components/canvas/PDFDocumentWidget.tsx`, remove page-body PDF auto-selection from `PDFDocumentWidget.handlePointerDown`, restrict `PDFPageItem.handlePointerDown` text selection to `e.altKey || e.detail >= 2`, and allow `handleHeaderPointerDown` to select locked PDFs (without dragging) so Unlock/Delete remain accessible via `SelectionOverlay`.
+- [x] T005 In `src/components/canvas/PDFDocumentWidget.tsx` and `src/components/canvas/pdfTextLayout.ts`, remove page-body PDF auto-selection from `PDFDocumentWidget.handlePointerDown`, add `findDirectTextGlyph` so direct clicks/drags on PDF text select words/sentences while foreground objects (`findTopEntityAtPoint`), blank margins/gaps, and `Shift+Drag` pass through to `SelectTool`, and allow `handleHeaderPointerDown` to select locked PDFs (without dragging) so Unlock/Delete remain accessible via `SelectionOverlay`.
 
 ---
 
