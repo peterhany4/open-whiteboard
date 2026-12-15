@@ -25,6 +25,7 @@ import { historyManager } from '../../canvas/history';
 import { useInkingStore } from '../../store/inkingStore';
 import { canvasStore } from '../../store/canvasStore';
 import { pdfTextRegistry, type PDFTextLine } from '../../canvas/pdfTextRegistry';
+import { dataUrlToUint8Array } from '../../canvas/pdfBytes';
 import {
   DocumentPDFIcon,
 } from '../../assets/icons';
@@ -34,17 +35,6 @@ if (typeof window !== 'undefined' && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
   pdfjsLib.GlobalWorkerOptions.workerSrc =
     pdfjsWorker ||
     `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
-}
-
-export function dataUrlToUint8Array(dataUrl: string): Uint8Array {
-  const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
-  const binaryString = atob(base64);
-  const len = binaryString.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) {
-    bytes[i] = binaryString.charCodeAt(i);
-  }
-  return bytes;
 }
 
 import {

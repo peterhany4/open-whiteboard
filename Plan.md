@@ -1105,17 +1105,17 @@ Quality Gates & Execution Steps:
 ### Milestone 47: Precision Zoom Controls & Reliable Board Picker Thumbnails
 > **Spec Kit:** `.specify/specs/047-precision-zoom-and-live-thumbnails/`
 
-- [ ] **47.1 Fine-Grained Zoom Controls (`src/store/canvasStore.ts`, `src/canvas/CanvasViewport.tsx`, `src/components/hud/ZoomHUD.tsx`):**
+- [x] **47.1 Fine-Grained Zoom Controls (`src/store/canvasStore.ts`, `src/canvas/camera.ts`, `src/canvas/CanvasViewport.tsx`, `src/components/hud/ZoomHUD.tsx`, `src/tools/ShortcutEngine.ts`):**
   - Reduce `ZOOM_STEP` in `canvasStore.ts` from `1.25` to `1.10` and add `setZoom(targetScale, centerScreenPt?, viewportRect?)`.
-  - Normalize `e.deltaMode` in `CanvasViewport.tsx` (`handleWheel`) and tune `Ctrl + Wheel` sensitivity to `Math.pow(1.0007, -delta)` (`Math.pow(1.0002, -delta)` with `e.shiftKey`).
-  - Add a click-to-toggle Zoom Popover on the `{zoomPercent}%` pill in `ZoomHUD.tsx` with a zoom slider, editable `%` input, quick presets (`50%`–`200%`), and `Reset to 100%`.
-- [ ] **47.2 Live Non-Empty Board Picker Thumbnails (`src/tools/ExportEngine.ts`, `src/store/boardStore.ts`):**
-  - Add `case 'pdf_document':` to `ExportEngine.renderEntityToCanvas()` with bounded-timeout Page-1 PDF rasterization in `generateThumbnail()`, frame multi-page PDF thumbnail bounds around Page 1 + annotations, and enforce minimum thumbnail stroke width (`Math.max(stroke.width, 1.25 / scale)`).
-  - Fix `boardStore.ts` `beforeunload` to fall back to `this.state.boards.find((b) => b.id === id)?.thumbnailDataUrl` before `localStorage` (preventing 5MB-quota PDF/large boards from wiping `thumbnailDataUrl` to `''`), and backfill missing thumbnails for non-empty boards.
-- [ ] **47.3 Quality Gates, Automated Verification, Build & Git Sync:**
-  - Run `clean-code-guard` on modified `src/` files.
-  - Author `scratch/test_milestone47_zoom_thumbnails.js` and audit with `test-guard`.
-  - Run `node scratch/test_milestone47_zoom_thumbnails.js`, `node scratch/test_milestone42_persistence_clipboard.js`, and `npm run build` (0 errors).
+  - Normalize `e.deltaMode` via `normalizeWheelDeltaY` / `calculateWheelZoomFactor` in `src/canvas/camera.ts` and `CanvasViewport.tsx` (`handleWheel`) with `Math.pow(1.0007, -delta)` (`Math.pow(1.0002, -delta)` with `e.shiftKey`).
+  - Add a click-to-toggle Zoom Popover (`#wb-zoom-popover`) on the `{zoomPercent}%` pill in `ZoomHUD.tsx` with a zoom slider, editable `%` input, quick presets (`50%`–`200%`), `Reset to 100%`, and `Escape` guard in `ShortcutEngine.ts`.
+- [x] **47.2 Live Non-Empty Board Picker Thumbnails (`src/tools/ExportEngine.ts`, `src/canvas/pdfBytes.ts`, `src/store/boardStore.ts`, `electron/main.cts`, `src/types/electron.d.ts`):**
+  - Extract pure `dataUrlToUint8Array` into `src/canvas/pdfBytes.ts`, add `case 'pdf_document':` to `ExportEngine.renderEntityToCanvas()` with bounded-timeout Page-1 PDF rasterization in `generateThumbnail()`, frame multi-page PDF thumbnail bounds around Page 1 + annotations, and enforce minimum thumbnail stroke width (`Math.max(stroke.width, 1.25 / scale)`).
+  - Fix `boardStore.ts` `beforeunload` to fall back to `this.state.boards.find((b) => b.id === id)?.thumbnailDataUrl` before `localStorage`, mark `thumbnailVersion: 1` if edits are pending at unload, keep empty boards at `''` (adaptive dot grid in `BoardCard`), and backfill missing or pre-M47 stale thumbnails (`thumbnailVersion < CURRENT_THUMBNAIL_VERSION`) for non-empty boards.
+- [x] **47.3 Quality Gates, Automated Verification, Build & Git Sync:**
+  - Run `clean-code-guard` and `vercel-react-best-practices` on modified `src/` files.
+  - Author `scratch/test_milestone47_zoom_thumbnails.js` + `scratch/verify_m47_zoom_thumbnails.ts` and audit with `test-guard`.
+  - Run `node scratch/test_milestone47_zoom_thumbnails.js`, `node scratch/test_milestone45_shell_shortcuts_deselect.js`, `node scratch/test_milestone42_persistence_clipboard.js`, and `npm run build` (0 errors).
   - Update `Plan.md` checkboxes & Section 4, run `docs-guard`, and commit/push.
 
 ---
@@ -1131,8 +1131,8 @@ Quality Gates & Execution Steps:
 ## 4. Session Handoff & Resume Tracker
 > **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
 
-- **Last Completed Sub-Task:** `Milestone 46 Approved (Phase 3 Review Passed): Select tool click/marquee parity over PDFs (PDF page bodies pass pointerdown to SelectTool; PDFs select only via header or full 4-corner marquee; foreground ink/notes always win hit testing), PDF imports at clamped CSS-DPI natural width (zIndex 70), and PDF header streamlined to badge/title/page-count (Fit Width, Lock, Delete removed; locked headers still selectable). 19/19 M46 checks, 50/50 M41 checks pass, npm run build clean.`
-- **Current Active Sub-Task:** `Milestone 46 Complete & Approved. Ready for Milestone 47.`
+- **Last Completed Sub-Task:** `Milestone 47 Complete & Approved: ZOOM_STEP 1.10 + setZoom, normalized Ctrl+Wheel (~7% / Shift ~2% micro-zoom), ZoomHUD slider/preset/% popover (#wb-zoom-popover), ExportEngine PDF Page-1 thumbnail framing + min visible stroke width, and boardStore beforeunload thumbnail preservation + CURRENT_THUMBNAIL_VERSION (2) backfill for missing/stale boards. 25/25 M47 checks, 7/7 M45 suites, 27/27 M42 assertions pass, npm run build clean.`
+- **Current Active Sub-Task:** `Milestone 47 Complete & Approved. Ready for Milestone 48 (React & Bundle Optimization Pass).`
 - **Active Spec Kit Path:** `.specify/specs/047-precision-zoom-and-live-thumbnails/tasks.md`
-- **Next Recommended Action for Gemini (agy):** *Conduct Phase 3 Architectural Review & Sign-Off once OpenCode completes Milestone 47 (then proceed to Milestone 48).*
-- **Next Recommended Action for OpenCode:** `Execute Milestone 47 following .specify/specs/047-precision-zoom-and-live-thumbnails/tasks.md.`
+- **Next Recommended Action for Gemini (agy):** *Plan Milestone 48 (Post-Feature React & Bundle Optimization Pass) using `vercel-react-best-practices` and `vercel-optimize`.*
+- **Next Recommended Action for OpenCode:** `Await Milestone 48 planning.`

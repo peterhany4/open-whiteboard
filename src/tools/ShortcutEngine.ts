@@ -61,12 +61,15 @@ export class ShortcutEngine {
   }
 
   /**
-   * The TopBar shortcuts guide owns Escape dismissal while it is mounted.
-   * Its stable `#wb-shortcuts-popover` id keeps this check decoupled from React state.
+   * The TopBar shortcuts guide and ZoomHUD popover own Escape dismissal while open.
+   * Checking their stable DOM ids keeps this guard decoupled from React state.
    */
-  private isShortcutsGuideOpen(): boolean {
+  private isUiPopoverOpen(): boolean {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return false;
-    return Boolean(document.getElementById('wb-shortcuts-popover'));
+    return Boolean(
+      document.getElementById('wb-shortcuts-popover') ||
+        document.getElementById('wb-zoom-popover')
+    );
   }
 
   private handleKeyDown = (e: KeyboardEvent) => {
@@ -235,8 +238,8 @@ export class ShortcutEngine {
 
       // Escape: Clear Selection / Return to Select Tool
       if (key === 'escape' || code === 'Escape' || keyCode === 27) {
-        // The shortcuts guide dismisses itself on Escape; do not clear selection behind it
-        if (this.isShortcutsGuideOpen()) return;
+        // Open UI popovers dismiss themselves on Escape; do not clear selection behind them
+        if (this.isUiPopoverOpen()) return;
         e.preventDefault();
         e.stopPropagation();
         if (e.stopImmediatePropagation) e.stopImmediatePropagation();

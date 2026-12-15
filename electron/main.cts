@@ -83,6 +83,7 @@ interface BoardSummaryLike {
   id: string;
   title: string;
   thumbnailDataUrl: string;
+  thumbnailVersion?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -187,6 +188,9 @@ function listBoardSummaries(): { summaries: BoardSummaryLike[]; deletedIds: stri
         id: record.id,
         title: record.title ?? 'Untitled whiteboard',
         thumbnailDataUrl: record.thumbnailDataUrl ?? '',
+        ...(typeof record.thumbnailVersion === 'number'
+          ? { thumbnailVersion: record.thumbnailVersion }
+          : {}),
         createdAt: record.createdAt ?? new Date(0).toISOString(),
         updatedAt: record.updatedAt ?? new Date(0).toISOString(),
       });

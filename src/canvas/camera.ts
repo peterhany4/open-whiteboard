@@ -26,6 +26,38 @@ export const MIN_SCALE = 0.1; // 10%
 export const MAX_SCALE = 10.0; // 1000%
 export const DEFAULT_SCALE = 1.0; // 100%
 
+// Mouse-wheel zoom tuning: one standard ~100px notch zooms ~7%, Shift ~2%.
+const WHEEL_LINE_HEIGHT_PX = 16;
+const WHEEL_PAGE_HEIGHT_PX = 120;
+const MAX_WHEEL_DELTA = 240;
+const WHEEL_ZOOM_RATE = 1.0007;
+const WHEEL_MICRO_ZOOM_RATE = 1.0002;
+
+/**
+ * Converts a wheel delta to pixel units and clamps per-event spikes so a single
+ * fling cannot jump the zoom level.
+ */
+export function normalizeWheelDeltaY(deltaY: number, deltaMode: number): number {
+  const unit =
+    deltaMode === 1 ? WHEEL_LINE_HEIGHT_PX : deltaMode === 2 ? WHEEL_PAGE_HEIGHT_PX : 1;
+  const normalized = deltaY * unit;
+  return Math.max(-MAX_WHEEL_DELTA, Math.min(MAX_WHEEL_DELTA, normalized));
+}
+
+/**
+ * Returns the multiplicative zoom factor for a Ctrl+Wheel event. Scrolling
+ * down (positive deltaY) zooms out; Shift enables a finer micro-zoom rate.
+ */
+export function calculateWheelZoomFactor(
+  deltaY: number,
+  deltaMode: number,
+  isMicroZoom: boolean
+): number {
+  const rate = isMicroZoom ? WHEEL_MICRO_ZOOM_RATE : WHEEL_ZOOM_RATE;
+  return Math.pow(rate, -normalizeWheelDeltaY(deltaY, deltaMode));
+}
+
+
 export const initialCamera: CameraMatrix = {
   scale: DEFAULT_SCALE,
   positionX: 0,

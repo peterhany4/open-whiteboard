@@ -63,7 +63,7 @@ export interface CanvasState {
   undoStackLength: number;
 }
 
-const ZOOM_STEP = 1.25;
+const ZOOM_STEP = 1.10;
 const GRID_STORAGE_KEY = 'whiteboard:gridPattern';
 const ENHANCE_SHAPES_STORAGE_KEY = 'wb-enhance-inked-shapes';
 const OBJECT_SNAPPING_STORAGE_KEY = 'wb_object_snapping_enabled';
@@ -99,6 +99,21 @@ function getInitialGridPattern(): GridPatternType {
     'Neutral',
   ];
   return saved && validPatterns.includes(saved) ? saved : 'Dot';
+}
+
+/**
+ * Resolves the screen-space anchor for a zoom command: the caller's point when
+ * supplied, otherwise the viewport center (accounting for a viewport offset).
+ */
+function resolveZoomCenter(centerScreenPt?: Point, viewportRect?: DOMRect | null): Point {
+  if (centerScreenPt) return centerScreenPt;
+  const left = viewportRect?.left ?? 0;
+  const top = viewportRect?.top ?? 0;
+  const width =
+    viewportRect?.width ?? (typeof window !== 'undefined' ? window.innerWidth : 1920);
+  const height =
+    viewportRect?.height ?? (typeof window !== 'undefined' ? window.innerHeight : 1080);
+  return { x: left + width / 2, y: top + height / 2 };
 }
 
 const initialCanvasState: CanvasState = {
@@ -180,33 +195,41 @@ export const canvasStore = {
     emitCanvasChange();
   },
 
+  // Zoom to an absolute scale clamped to [MIN_SCALE, MAX_SCALE]
+  setZoom: (
+    targetScale: number,
+    centerScreenPt?: Point,
+    viewportRect?: DOMRect | null
+  ) => {
+    const clampedScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, targetScale));
+    canvasStore.zoomAtPoint(
+      clampedScale,
+      resolveZoomCenter(centerScreenPt, viewportRect),
+      viewportRect
+    );
+  },
+
   // Zoom In centered at screen point (or screen center)
   zoomIn: (centerScreenPt?: Point, viewportRect?: DOMRect | null) => {
-    const pt = centerScreenPt ?? {
-      x: window.innerWidth / 2,
-      y: window.innerHeight / 2,
-    };
-    const targetScale = Math.min(MAX_SCALE, currentCanvasState.camera.scale * ZOOM_STEP);
-    canvasStore.zoomAtPoint(targetScale, pt, viewportRect);
+    canvasStore.setZoom(
+      currentCanvasState.camera.scale * ZOOM_STEP,
+      centerScreenPt,
+      viewportRect
+    );
   },
 
   // Zoom Out centered at screen point (or screen center)
   zoomOut: (centerScreenPt?: Point, viewportRect?: DOMRect | null) => {
-    const pt = centerScreenPt ?? {
-      x: window.innerWidth / 2,
-      y: window.innerHeight / 2,
-    };
-    const targetScale = Math.max(MIN_SCALE, currentCanvasState.camera.scale / ZOOM_STEP);
-    canvasStore.zoomAtPoint(targetScale, pt, viewportRect);
+    canvasStore.setZoom(
+      currentCanvasState.camera.scale / ZOOM_STEP,
+      centerScreenPt,
+      viewportRect
+    );
   },
 
   // Reset Camera to 100% (1.0) and center
   resetZoom: (centerScreenPt?: Point, viewportRect?: DOMRect | null) => {
-    const pt = centerScreenPt ?? {
-      x: window.innerWidth / 2,
-      y: window.innerHeight / 2,
-    };
-    canvasStore.zoomAtPoint(1.0, pt, viewportRect);
+    canvasStore.setZoom(DEFAULT_SCALE, centerScreenPt, viewportRect);
   },
 
   fitToScreen: (targetBounds?: AABB | null, viewportSize?: { width: number; height: number }) => {

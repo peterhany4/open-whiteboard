@@ -7,6 +7,7 @@ export interface BoardSummaryRecord {
   id: string;
   title: string;
   thumbnailDataUrl: string;
+  thumbnailVersion?: number;
   createdAt: string;
   updatedAt: string;
 }

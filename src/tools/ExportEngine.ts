@@ -12,6 +12,7 @@
 import { sceneStore } from '../store/sceneStore';
 import { getUnionBounds } from '../canvas/sceneGraph';
 import type {
+  AABB,
   CanvasEntity,
   InkStrokeEntity,
   ImageEntity,
@@ -20,7 +21,10 @@ import type {
   TextEntity,
   ShapeEntity,
   ReactionEntity,
+  PDFDocumentEntity,
 } from '../canvas/sceneGraph';
+import { dataUrlToUint8Array } from '../canvas/pdfBytes';
+import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { penTool } from './PenTool';
 import {
   buildEffectGradientSvgDefs,
@@ -35,6 +39,58 @@ export interface ExportOptions {
   background?: 'white' | 'dark' | 'transparent';
   boardTitle?: string;
 }
+
+const PDF_HEADER_HEIGHT = 46;
+/** A4 height/width ratio, used to frame PDF page 1 before it is rasterized. */
+const PDF_PAGE_ASPECT_RATIO = 1.414;
+const MIN_VISIBLE_STROKE_PX = 1.25;
+const PDF_PREVIEW_TIMEOUT_MS = 2500;
+
+/** Page-1 previews keyed by document id, shared across thumbnail generations. */
+const pdfPreviewCache = new Map<string, HTMLCanvasElement>();
+
+/**
+ * Enforces a minimum on-screen stroke width so thin ink stays visible after a
+ * board is scaled down into a 320×180 thumbnail.
+ */
+export function getThumbnailStrokeWidth(strokeWidth: number, scale: number): number {
+  const safeScale = Math.max(scale, 0.0001);
+  return Math.max(strokeWidth, MIN_VISIBLE_STROKE_PX / safeScale);
+}
+
+/**
+ * Computes the thumbnail framing bounds. Multi-page PDFs contribute only page 1
+ * (plus their header) so a 20-page document cannot shrink the preview to a sliver.
+ */
+export function getThumbnailFrameBounds(
+  entities: CanvasEntity[],
+  pageAspectRatios?: Map<string, number>
+): AABB | null {
+  if (entities.length === 0) return null;
+
+  const framingBounds = entities.map((entity) => {
+    if (entity.type !== 'pdf_document') return entity.bounds;
+    const doc = entity as PDFDocumentEntity;
+    const aspectRatio = pageAspectRatios?.get(doc.id) ?? PDF_PAGE_ASPECT_RATIO;
+    const pageOneBottom = doc.y + PDF_HEADER_HEIGHT + Math.round(doc.width * aspectRatio);
+    return {
+      minX: doc.x,
+      minY: doc.y,
+      maxX: doc.x + doc.width,
+      maxY: Math.min(doc.bounds.maxY, pageOneBottom),
+    };
+  });
+
+  return getUnionBounds(framingBounds);
+}
+
+/** Reads the current canvas transform scale for minimum-stroke-width math. */
+function resolveCanvasWorldScale(ctx: CanvasRenderingContext2D): number {
+  const transform = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
+  const scale = transform ? Math.abs(transform.a) : 1;
+  return scale > 0.0001 ? scale : 1;
+}
+
 
 /**
  * Downloads a Blob as a file with the given filename
@@ -390,6 +446,44 @@ export class ExportEngine {
         break;
       }
 
+      case 'pdf_document': {
+        const doc = entity as PDFDocumentEntity;
+        const preview = pdfPreviewCache.get(doc.id);
+        const pageHeight = Math.round(doc.width * PDF_PAGE_ASPECT_RATIO);
+        const pageTop = doc.y + PDF_HEADER_HEIGHT;
+
+        if (preview) {
+          const previewHeight = doc.width * (preview.height / Math.max(1, preview.width));
+          ctx.drawImage(preview, doc.x, pageTop, doc.width, previewHeight);
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.12)';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(doc.x, pageTop, doc.width, previewHeight);
+          break;
+        }
+
+        // Card fallback when PDF.js is unavailable, timed out, or the payload is corrupt.
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(doc.x, doc.y, doc.width, PDF_HEADER_HEIGHT + pageHeight);
+        ctx.strokeStyle = '#E1DFDD';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(doc.x, doc.y, doc.width, PDF_HEADER_HEIGHT + pageHeight);
+        ctx.fillStyle = '#F3F2F1';
+        ctx.fillRect(doc.x, doc.y, doc.width, PDF_HEADER_HEIGHT);
+        ctx.fillStyle = '#E71224';
+        ctx.font = 'bold 18px "Segoe UI", system-ui, sans-serif';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('PDF', doc.x + 16, doc.y + PDF_HEADER_HEIGHT / 2);
+        ctx.fillStyle = '#424242';
+        ctx.font = '14px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(
+          doc.title || 'PDF document',
+          doc.x + 64,
+          doc.y + PDF_HEADER_HEIGHT / 2,
+          doc.width - 80
+        );
+        break;
+      }
+
       case 'stroke': {
         const stroke = entity as InkStrokeEntity;
         if (stroke.points.length === 0) break;
@@ -398,7 +492,7 @@ export class ExportEngine {
         const path2d = new Path2D(pathD);
 
         const isHighlighter = stroke.tool === 'highlighter' || stroke.isHighlighter;
-        ctx.lineWidth = stroke.width;
+        ctx.lineWidth = getThumbnailStrokeWidth(stroke.width, resolveCanvasWorldScale(ctx));
         ctx.lineCap = isHighlighter ? 'square' : 'round';
         ctx.lineJoin = isHighlighter ? 'bevel' : 'round';
         ctx.globalAlpha = 1;
@@ -474,6 +568,82 @@ export class ExportEngine {
     }
 
     ctx.restore();
+  }
+
+  /**
+   * Rasterizes page 1 of a PDF document for thumbnail previews. The render is
+   * bounded so a corrupt payload or a stalled worker can never block saving.
+   */
+  private static async getPdfPageOnePreview(
+    doc: PDFDocumentEntity
+  ): Promise<HTMLCanvasElement | null> {
+    const cached = pdfPreviewCache.get(doc.id);
+    if (cached) return cached;
+
+    const preview = await this.withTimeout(
+      this.rasterizePdfPageOne(doc),
+      PDF_PREVIEW_TIMEOUT_MS
+    );
+    if (preview) pdfPreviewCache.set(doc.id, preview);
+    return preview;
+  }
+
+  /** Resolves with the task result, or null when the bounded timeout elapses. */
+  private static withTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T | null> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), timeoutMs);
+      task.then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (err) => {
+          clearTimeout(timer);
+          console.warn('[ExportEngine] PDF preview task failed:', err);
+          resolve(null);
+        }
+      );
+    });
+  }
+
+  private static async rasterizePdfPageOne(
+    doc: PDFDocumentEntity
+  ): Promise<HTMLCanvasElement | null> {
+    if (!doc.pdfData) return null;
+
+    const pdfjsLib = await import('pdfjs-dist');
+    if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        pdfjsWorker ||
+        `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
+    }
+
+    const loadingTask = pdfjsLib.getDocument({
+      data: dataUrlToUint8Array(doc.pdfData),
+      cMapUrl: 'https://unpkg.com/pdfjs-dist@6.4.299/cmaps/',
+      cMapPacked: true,
+    });
+    const pdf = await loadingTask.promise;
+
+    try {
+      const page = await pdf.getPage(1);
+      const unscaledViewport = page.getViewport({ scale: 1.0 });
+      const renderScale = Math.min(2, Math.max(0.5, 720 / Math.max(1, unscaledViewport.width)));
+      const viewport = page.getViewport({ scale: renderScale });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(viewport.width));
+      canvas.height = Math.max(1, Math.round(viewport.height));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+      return canvas;
+    } finally {
+      await loadingTask.destroy();
+    }
   }
 
   /**
@@ -754,8 +924,20 @@ ${400 + imgLength}
       return canvas.toDataURL('image/jpeg', 0.85);
     }
 
-    // Compute bounding box
-    const bounds = getUnionBounds(ents.map((e) => e.bounds));
+    const sorted = [...ents].sort((a, b) => (a.zIndex || 100) - (b.zIndex || 100));
+
+    // Rasterize PDF page 1 before framing so page 1's real aspect ratio is used.
+    const pdfAspectRatios = new Map<string, number>();
+    for (const ent of sorted) {
+      if (ent.type !== 'pdf_document') continue;
+      const preview = await this.getPdfPageOnePreview(ent as PDFDocumentEntity);
+      if (preview && preview.width > 0) {
+        pdfAspectRatios.set(ent.id, preview.height / preview.width);
+      }
+    }
+
+    // Frame around page 1 of PDFs so multi-page documents keep a legible preview.
+    const bounds = getThumbnailFrameBounds(sorted, pdfAspectRatios);
     if (!bounds) {
       return canvas.toDataURL('image/jpeg', 0.85);
     }
@@ -783,7 +965,6 @@ ${400 + imgLength}
 
     // Pre-load images
     const imageCache = new Map<string, HTMLImageElement>();
-    const sorted = [...ents].sort((a, b) => (a.zIndex || 100) - (b.zIndex || 100));
     for (const ent of sorted) {
       if (ent.type === 'image') {
         const imgEnt = ent as ImageEntity;

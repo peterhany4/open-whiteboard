@@ -35,10 +35,13 @@ export interface BoardCanvasData {
   ruler?: BoardRulerData;
 }
 
+export const CURRENT_THUMBNAIL_VERSION = 2;
+
 export interface BoardRecord {
   id: string;
   title: string;
   thumbnailDataUrl: string;
+  thumbnailVersion?: number;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
   canvasData: BoardCanvasData;
@@ -83,6 +86,30 @@ function getElectronAPI(): Window['electronAPI'] {
   return typeof window !== 'undefined' ? window.electronAPI : undefined;
 }
 
+/**
+ * Chooses the thumbnail to persist during `beforeunload`. The in-memory summary
+ * is authoritative: a PDF/large board can exceed the 5MB localStorage quota, so
+ * the stored mirror may be stale while the live summary still holds a preview.
+ */
+export function resolveUnloadThumbnail(
+  summaryThumbnail: string | undefined,
+  storedThumbnail: string | undefined
+): string {
+  return summaryThumbnail || storedThumbnail || '';
+}
+
+/** True when a non-empty board has a missing or pre-M47/stale Board Picker preview. */
+export function needsThumbnailBackfill(
+  thumbnailDataUrl: string | undefined,
+  entityCount: number,
+  thumbnailVersion?: number
+): boolean {
+  return (
+    entityCount > 0 &&
+    (!thumbnailDataUrl || (thumbnailVersion ?? 1) < CURRENT_THUMBNAIL_VERSION)
+  );
+}
+
 function normalizeRecord(candidate: unknown): BoardRecord | null {
   if (!candidate || typeof candidate !== 'object') return null;
   const raw = candidate as Partial<BoardRecord>;
@@ -93,6 +120,9 @@ function normalizeRecord(candidate: unknown): BoardRecord | null {
     id: raw.id,
     title: typeof raw.title === 'string' ? raw.title : 'Untitled whiteboard',
     thumbnailDataUrl: typeof raw.thumbnailDataUrl === 'string' ? raw.thumbnailDataUrl : '',
+    ...(typeof raw.thumbnailVersion === 'number'
+      ? { thumbnailVersion: raw.thumbnailVersion }
+      : {}),
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date(0).toISOString(),
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date(0).toISOString(),
     canvasData: {
@@ -502,6 +532,9 @@ export class BoardStorage {
         id: record.id,
         title: record.title,
         thumbnailDataUrl: record.thumbnailDataUrl,
+        ...(typeof record.thumbnailVersion === 'number'
+          ? { thumbnailVersion: record.thumbnailVersion }
+          : {}),
         createdAt: record.createdAt,
         updatedAt: record.updatedAt,
       }))
@@ -692,6 +725,68 @@ class BoardStore {
   }
 
   /**
+   * Regenerates and persists a preview for a non-empty board whose thumbnail is
+   * missing or stale (pre-M47 / unloaded mid-edit). Returns the updated thumbnail.
+   */
+  private async regenerateMissingThumbnail(record: BoardRecord): Promise<string> {
+    if (
+      !needsThumbnailBackfill(
+        record.thumbnailDataUrl,
+        record.canvasData.entities.length,
+        record.thumbnailVersion
+      )
+    ) {
+      return record.thumbnailDataUrl;
+    }
+    try {
+      const thumbnail = await ExportEngine.generateThumbnail(record.canvasData.entities);
+      if (!thumbnail) return record.thumbnailDataUrl;
+      await storage.saveBoard({
+        ...record,
+        thumbnailDataUrl: thumbnail,
+        thumbnailVersion: CURRENT_THUMBNAIL_VERSION,
+      });
+      return thumbnail;
+    } catch (err) {
+      console.warn('[BoardStore] Thumbnail backfill failed:', err);
+      return record.thumbnailDataUrl;
+    }
+  }
+
+  /** Backfills missing or stale previews for board summaries at startup. */
+  private async backfillMissingThumbnails(
+    summaries: BoardSummary[]
+  ): Promise<BoardSummary[]> {
+    const candidates = summaries.filter(
+      (summary) =>
+        !summary.thumbnailDataUrl ||
+        (summary.thumbnailVersion ?? 1) < CURRENT_THUMBNAIL_VERSION
+    );
+    if (candidates.length === 0) return summaries;
+
+    const refreshed = new Map<string, string>();
+    for (const summary of candidates) {
+      const record = await storage.getBoard(summary.id);
+      if (!record) continue;
+      const thumbnail = await this.regenerateMissingThumbnail(record);
+      if (thumbnail && needsThumbnailBackfill(summary.thumbnailDataUrl, record.canvasData.entities.length, summary.thumbnailVersion)) {
+        refreshed.set(summary.id, thumbnail);
+      }
+    }
+
+    return summaries.map((summary) => {
+      const thumbnail = refreshed.get(summary.id);
+      return thumbnail
+        ? {
+            ...summary,
+            thumbnailDataUrl: thumbnail,
+            thumbnailVersion: CURRENT_THUMBNAIL_VERSION,
+          }
+        : summary;
+    });
+  }
+
+  /**
    * Runs a board swap with auto-save suppressed so `sceneStore` / `canvasStore`
    * notifications emitted before `activeBoardId` updates can never save the
    * previous board with the new board's contents.
@@ -716,7 +811,8 @@ class BoardStore {
 
     try {
       await this.runTransition(async () => {
-        const summaries = await storage.getAllSummaries();
+        const storedSummaries = await storage.getAllSummaries();
+        const summaries = await this.backfillMissingThumbnails(storedSummaries);
 
         if (summaries.length === 0) {
           // No boards saved in storage — start cleanly at the board picker
@@ -837,17 +933,13 @@ class BoardStore {
       selectionStore.clearSelection();
       inkingStore.resetSessionToolState();
 
-      let emptyThumbnail = '';
-      try {
-        emptyThumbnail = await ExportEngine.generateThumbnail([]);
-      } catch (err) {
-        console.warn('[BoardStore] Empty board thumbnail failed:', err);
-      }
-
+      // Blank boards use BoardCard's adaptive Light/Dark dot grid (empty string)
+      // so stale empty JPEGs never masquerade as rendered board previews.
       const newBoard: BoardRecord = {
         id: newId,
         title,
-        thumbnailDataUrl: emptyThumbnail,
+        thumbnailDataUrl: '',
+        thumbnailVersion: CURRENT_THUMBNAIL_VERSION,
         createdAt: now,
         updatedAt: now,
         canvasData: {
@@ -864,7 +956,8 @@ class BoardStore {
       const newSummary: BoardSummary = {
         id: newId,
         title,
-        thumbnailDataUrl: emptyThumbnail,
+        thumbnailDataUrl: '',
+        thumbnailVersion: CURRENT_THUMBNAIL_VERSION,
         createdAt: now,
         updatedAt: now,
       };
@@ -909,6 +1002,7 @@ class BoardStore {
         id: newId,
         title: boardTitle,
         thumbnailDataUrl: thumbnail,
+        thumbnailVersion: CURRENT_THUMBNAIL_VERSION,
         createdAt: now,
         updatedAt: now,
         canvasData: {
@@ -926,6 +1020,7 @@ class BoardStore {
         id: newId,
         title: boardTitle,
         thumbnailDataUrl: thumbnail,
+        thumbnailVersion: CURRENT_THUMBNAIL_VERSION,
         createdAt: now,
         updatedAt: now,
       };
@@ -978,6 +1073,12 @@ class BoardStore {
       return;
     }
 
+    const prevVersion = record.thumbnailVersion;
+    record.thumbnailDataUrl = await this.regenerateMissingThumbnail(record);
+    if (record.thumbnailDataUrl && needsThumbnailBackfill('', record.canvasData.entities.length, prevVersion)) {
+      record.thumbnailVersion = CURRENT_THUMBNAIL_VERSION;
+    }
+
     await this.runTransition(async () => {
       // Isolate per-board canvas state (Milestone 18.2)
       selectionStore.clearSelection();
@@ -1011,6 +1112,17 @@ class BoardStore {
       this.setState({
         activeBoardId: id,
         currentView: 'board',
+        boards: this.state.boards.map((summary) =>
+          summary.id === id
+            ? {
+                ...summary,
+                thumbnailDataUrl: record.thumbnailDataUrl,
+                ...(typeof record.thumbnailVersion === 'number'
+                  ? { thumbnailVersion: record.thumbnailVersion }
+                  : {}),
+              }
+            : summary
+        ),
       });
     });
   }
@@ -1066,6 +1178,7 @@ class BoardStore {
       id: newId,
       title: clonedTitle,
       thumbnailDataUrl: clonedThumbnail,
+      thumbnailVersion: CURRENT_THUMBNAIL_VERSION,
       createdAt: now,
       updatedAt: now,
       canvasData: {
@@ -1086,6 +1199,7 @@ class BoardStore {
       id: newId,
       title: clonedTitle,
       thumbnailDataUrl: clonedThumbnail,
+      thumbnailVersion: CURRENT_THUMBNAIL_VERSION,
       createdAt: now,
       updatedAt: now,
     };
@@ -1229,6 +1343,8 @@ class BoardStore {
     try {
       let thumbnail = '';
       try {
+        // Regenerating on every flush is also the thumbnail backfill path:
+        // boards that skipped it (quota, large PDFs) get a fresh preview here.
         thumbnail = await ExportEngine.generateThumbnail(snapshot.entities);
       } catch (err) {
         console.warn('[BoardStore] Thumbnail generation failed, saving without it:', err);
@@ -1246,7 +1362,14 @@ class BoardStore {
       const record: BoardRecord = {
         id: boardId,
         title: snapshot.title,
-        thumbnailDataUrl: thumbnail || existing?.thumbnailDataUrl || '',
+        thumbnailDataUrl:
+          snapshot.entities.length === 0
+            ? ''
+            : thumbnail || existing?.thumbnailDataUrl || '',
+        thumbnailVersion:
+          snapshot.entities.length === 0 || thumbnail
+            ? CURRENT_THUMBNAIL_VERSION
+            : existing?.thumbnailVersion ?? 1,
         createdAt: existing?.createdAt || snapshot.capturedAt,
         updatedAt: snapshot.capturedAt,
         canvasData: {
@@ -1265,6 +1388,7 @@ class BoardStore {
               ...b,
               title: snapshot.title,
               thumbnailDataUrl: record.thumbnailDataUrl,
+              thumbnailVersion: record.thumbnailVersion,
               updatedAt: record.updatedAt,
             }
           : b
@@ -1350,11 +1474,22 @@ class BoardStore {
           const currentRuler = rulerEngine.getState();
           const raw = localStorage.getItem(LOCALSTORAGE_PREFIX + id);
           const base = raw ? JSON.parse(raw) : { createdAt: now, thumbnailDataUrl: '' };
+          const summaryEntry = this.state.boards.find((board) => board.id === id);
+          const summaryThumbnail = summaryEntry?.thumbnailDataUrl || '';
+          const hasPendingEdits = this.autoSaveTimer !== null && entities.length > 0;
 
           const record: BoardRecord = {
             id,
             title: canvasStore.getState().boardTitle || 'Untitled whiteboard',
-            thumbnailDataUrl: base.thumbnailDataUrl || '',
+            thumbnailDataUrl:
+              entities.length === 0
+                ? ''
+                : resolveUnloadThumbnail(summaryThumbnail, base.thumbnailDataUrl),
+            // If edits occurred after the last flushed thumbnail, mark version stale (1)
+            // so the next startup backfills a fresh preview.
+            thumbnailVersion: hasPendingEdits
+              ? 1
+              : summaryEntry?.thumbnailVersion ?? base.thumbnailVersion,
             createdAt: base.createdAt || now,
             updatedAt: now,
             canvasData: {

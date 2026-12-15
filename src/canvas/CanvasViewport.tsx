@@ -19,7 +19,7 @@ import type { LiveMarqueeState } from '../tools/SelectTool';
 import { RulerWidget } from '../components/canvas/RulerWidget';
 import { SelectionOverlay } from '../components/canvas/SelectionOverlay';
 import { AlignmentGuidesOverlay } from '../components/canvas/AlignmentGuidesOverlay';
-import { toTransformStyle, screenToWorld } from './camera';
+import { toTransformStyle, screenToWorld, calculateWheelZoomFactor } from './camera';
 import type { Point } from './camera';
 import type { CanvasEntity, PDFDocumentEntity } from './sceneGraph';
 import { EFFECT_GRADIENT_STOPS, calculateStrokeGradientCoords } from './effectGradients';
@@ -28,7 +28,7 @@ import { CanvasEntities } from './CanvasEntities';
 import { PdfPagePickerModal } from '../components/pdf/PdfPagePickerModal';
 import { historyManager } from './history';
 import * as pdfjsLib from 'pdfjs-dist';
-import { dataUrlToUint8Array } from '../components/canvas/PDFDocumentWidget';
+import { dataUrlToUint8Array } from '../canvas/pdfBytes';
 import { toastStore } from '../store/toastStore';
 import { parseClipboardPayload, pasteEntities, getClipboardEntities, pasteImageBlob, pastePlainText, clearInMemoryClipboardBuffer } from '../tools/clipboard';
 
@@ -150,10 +150,9 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
       const rect = el?.getBoundingClientRect();
 
       if (e.ctrlKey) {
-        // Pinch-to-zoom on trackpad or Ctrl+MouseWheel
-        const zoomDelta = -e.deltaY;
-        const zoomFactor = Math.pow(1.002, zoomDelta);
-        const targetScale = camera.scale * zoomFactor;
+        // Pinch-to-zoom on trackpad or Ctrl+MouseWheel (Shift = micro-zoom)
+        const zoomFactor = calculateWheelZoomFactor(e.deltaY, e.deltaMode, e.shiftKey);
+        const targetScale = canvasStore.getState().camera.scale * zoomFactor;
 
         canvasStore.zoomAtPoint(targetScale, { x: e.clientX, y: e.clientY }, rect);
       } else {
@@ -166,7 +165,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
 
     el.addEventListener('wheel', handleWheel, { passive: false });
     return () => el.removeEventListener('wheel', handleWheel);
-  }, [camera.scale]);
+  }, []);
 
   // 2. Spacebar Key Listener for Pan Navigation
   useEffect(() => {
