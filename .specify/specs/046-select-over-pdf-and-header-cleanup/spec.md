@@ -28,7 +28,7 @@ As a user importing a PDF, I want the PDF uploaded at its true CSS-DPI natural p
 
 ## Requirements
 
-- **FR-001**: In `CanvasViewport.tsx` (`insertPdfDocument`), compute `targetWidth` using CSS-DPI natural page width (`Math.min(1400, Math.max(420, Math.round(firstPageVp.width * (96 / 72))))`) and set initial `zIndex: 70` (below highlighters at `90` and pen strokes at `200`).
+- **FR-001**: In `CanvasViewport.tsx` (`insertPdfDocument`), compute `targetWidth` using CSS-DPI natural page width (`Math.min(1400, Math.max(420, Math.round(firstVp.width * (96 / 72))))`) and set initial `zIndex: 70` (below highlighters at `90` and pen strokes at `200`).
 - **FR-002**: In `CanvasViewport.tsx` (`handlePointerDown` for `Select`), allow pointerdowns over PDF page bodies to initiate `selectTool.onPointerDown`, keeping `.wb-pdf-header`, `#wb-selection-container`, and floating toolbars interactive.
 - **FR-003**: In `SelectTool.ts` (`hitTestMarquee`), require full 4-corner bounding-box enclosure (`b.minX >= box.minX && b.maxX <= box.maxX && b.minY >= box.minY && b.maxY <= box.maxY`) before selecting `pdf_document` or `pdf_*` image layers; in `findTopEntityAtPoint`, prioritize non-PDF foreground entities ahead of PDF layers and only allow single-click PDF selection via `.wb-pdf-header` (not page body clicks).
 - **FR-004**: In `PDFDocumentWidget.tsx`:

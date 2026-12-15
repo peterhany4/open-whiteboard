@@ -226,13 +226,16 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
           cMapPacked: true,
         });
         const pdfDoc = await loadingTask.promise;
-        const targetWidth = 600;
+        // PDF user units are 1/72", while CSS pixels are 1/96": import at the
+        // page's natural CSS-DPI width, clamped to a readable canvas range.
+        const firstPage = await pdfDoc.getPage(1);
+        const firstVp = firstPage.getViewport({ scale: 1.0 });
+        const targetWidth = Math.min(1400, Math.max(420, Math.round(firstVp.width * (96 / 72))));
         const pageGap = 16;
         const headerHeight = 46;
         let totalPagesHeight = 0;
         for (let p = 1; p <= pdfDoc.numPages; p++) {
-          const page = await pdfDoc.getPage(p);
-          const vp = page.getViewport({ scale: 1.0 });
+          const vp = p === 1 ? firstVp : (await pdfDoc.getPage(p)).getViewport({ scale: 1.0 });
           totalPagesHeight += Math.round((vp.height / vp.width) * targetWidth);
           if (p < pdfDoc.numPages) {
             totalPagesHeight += pageGap;
@@ -263,7 +266,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
           currentPage: 1,
           totalPages: pdfDoc.numPages,
           isLocked: false,
-          zIndex: 100,
+          zIndex: 70,
           bounds: {
             minX: posX,
             minY: posY,
@@ -711,7 +714,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
         const isInteractive = Boolean(
           target.closest &&
             target.closest(
-              '#wb-selection-container, #wb-selection-context-menu, [id^="wb-context-"], .wb-selection-action-btn, [id^="wb-note-"], [id^="wb-notegrid-"], [id^="wb-text-"], [id^="wb-shape-"], [id^="wb-reaction-"], [id^="wb-image-"], [id^="pdf-"], [id^="wb-pdf-"], .wb-pdf-header, .textLayer, [id^="wb-grid-"], #whiteboard-ink-toolbar, #create-panel-menu, #wb-create-flyout'
+              '#wb-selection-container, #wb-selection-context-menu, [id^="wb-context-"], .wb-selection-action-btn, [id^="wb-note-"], [id^="wb-notegrid-"], [id^="wb-text-"], [id^="wb-shape-"], [id^="wb-reaction-"], [id^="wb-image-"], .wb-pdf-header, .textLayer, [id^="wb-grid-"], #whiteboard-ink-toolbar, #create-panel-menu, #wb-create-flyout'
             )
         );
         if (!isInteractive) {

@@ -27,10 +27,6 @@ import { canvasStore } from '../../store/canvasStore';
 import { pdfTextRegistry, type PDFTextLine } from '../../canvas/pdfTextRegistry';
 import {
   DocumentPDFIcon,
-  LockIcon,
-  UnlockIcon,
-  DeleteIcon,
-  FitToScreenIcon,
 } from '../../assets/icons';
 
 // Ensure PDF.js worker is properly configured
@@ -258,6 +254,10 @@ const PDFPageItem: React.FC<PDFPageItemProps> = memo(
 
     const handlePointerDown = (e: React.PointerEvent) => {
       if (e.button !== 0 || !isSelectTool) return;
+      // Single clicks and marquee drags flow through to the canvas SelectTool.
+      // Only Alt+Drag or multi-click (word/line/page) engages PDF text selection.
+      if (!e.altKey && e.detail < 2) return;
+
       const glyphs = glyphsRef.current;
       if (!glyphs || glyphs.length === 0) return;
 
@@ -282,6 +282,8 @@ const PDFPageItem: React.FC<PDFPageItemProps> = memo(
       ) {
         clicks = (clickCountRef.current % 4) + 1;
       }
+      // Trust the native multi-click count when it is present.
+      clicks = Math.max(clicks, Math.min(4, e.detail || 1));
       clickCountRef.current = clicks;
       lastClickTimeRef.current = now;
       lastClickPosRef.current = { x: relX, y: relY };
@@ -621,7 +623,7 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
     };
   }, [docEntity.pdfData, docEntity.id]);
 
-  // Recompute page heights on width change (e.g. toggle standard vs expanded width)
+  // Recompute page heights when the document width changes
   useEffect(() => {
     if (!pdfDoc) return;
     let isCancelled = false;
@@ -674,65 +676,24 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
     };
   }, [docEntity.width, pdfDoc, docEntity.id]);
 
-  // Toggle Standard (600px) vs Expanded (900px) Width
-  const handleToggleFitWidth = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const isStandard = docEntity.width <= 650;
-    const targetWidth = isStandard ? 900 : 600;
-    const prevWidth = docEntity.width;
-    const prevHeight = docEntity.height;
-
-    const scaleRatio = targetWidth / Math.max(1, docEntity.width);
-    const targetHeight = Math.round(docEntity.height * scaleRatio);
-
-    historyManager.execute({
-      name: isStandard ? 'Expand PDF Width' : 'Fit Standard PDF Width',
-      execute: () => {
-        sceneStore.updateEntity(
-          docEntity.id,
-          {
-            width: targetWidth,
-            height: targetHeight,
-            bounds: computeEntityBounds({
-              ...docEntity,
-              width: targetWidth,
-              height: targetHeight,
-            }),
-          },
-          true
-        );
-      },
-      undo: () => {
-        sceneStore.updateEntity(
-          docEntity.id,
-          {
-            width: prevWidth,
-            height: prevHeight,
-            bounds: computeEntityBounds({
-              ...docEntity,
-              width: prevWidth,
-              height: prevHeight,
-            }),
-          },
-          true
-        );
-      },
-    });
-  };
-
   // Document Dragging via Fluent Acrylic Header
   const handleHeaderPointerDown = (e: React.PointerEvent) => {
-    if (isLocked || e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('button')) return;
+    if (e.button !== 0) return;
 
     e.stopPropagation();
     e.preventDefault();
+
+    // Header clicks select the document even when locked, so Lock/Delete stay
+    // reachable through the floating SelectionOverlay action bar.
+    const isMulti = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (!isSelected) {
+      selectionStore.select(docEntity.id, isMulti);
+    }
+
+    if (isLocked) return;
+
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     setIsHeaderDragging(true);
-
-    if (!isSelected) {
-      selectionStore.select(docEntity.id);
-    }
 
     // Find overlapping anchored entities (ink strokes, sticky notes)
     const allScene = sceneStore.getAllEntities();
@@ -888,55 +849,6 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
     }
   };
 
-  const handlePointerDown = (e: React.PointerEvent) => {
-    if (isLocked) return;
-
-    if (e.button === 0 && isSelectTool) {
-      const isTextClick = Boolean((e.target as HTMLElement).closest('.textLayer'));
-      const isMulti = e.shiftKey || e.ctrlKey || e.metaKey;
-
-      if (!isSelected) {
-        selectionStore.select(docEntity.id, isMulti);
-      }
-
-      if (!isTextClick) {
-        e.stopPropagation();
-      }
-    }
-  };
-
-  const handleToggleLock = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const targetLock = !isLocked;
-    const prevLock = isLocked;
-
-    historyManager.execute({
-      name: targetLock ? 'Lock Document Position' : 'Unlock Document Position',
-      execute: () => {
-        sceneStore.updateEntity(docEntity.id, { isLocked: targetLock }, true);
-        if (targetLock) {
-          selectionStore.deselect(docEntity.id);
-        } else {
-          selectionStore.select(docEntity.id);
-        }
-      },
-      undo: () => {
-        sceneStore.updateEntity(docEntity.id, { isLocked: prevLock }, true);
-        if (prevLock) {
-          selectionStore.deselect(docEntity.id);
-        } else {
-          selectionStore.select(docEntity.id);
-        }
-      },
-    });
-  };
-
-  const handleDelete = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    sceneStore.removeEntity(docEntity.id, true);
-    selectionStore.deselect(docEntity.id);
-  };
-
   let accumulatedOffsetY = 46;
   const pageOffsets: { [pageNum: number]: number } = {};
   for (let p = 1; p <= totalPages; p++) {
@@ -968,7 +880,6 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
         userSelect: 'none',
         transition: 'box-shadow 0.15s ease',
       }}
-      onPointerDown={handlePointerDown}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
@@ -1032,79 +943,6 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
           >
             {totalPages} {totalPages === 1 ? 'Page' : 'Pages'}
           </span>
-        </div>
-
-        {/* Right: Actions (Fit Width, Lock, Delete) */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <button
-            onClick={handleToggleFitWidth}
-            title={docEntity.width <= 650 ? 'Expand Width (900px)' : 'Fit Standard Width (600px)'}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '26px',
-              height: '26px',
-              borderRadius: '4px',
-              border: 'none',
-              backgroundColor: docEntity.width > 650 ? 'rgba(0, 120, 212, 0.12)' : 'transparent',
-              color: docEntity.width > 650 ? 'var(--themePrimary, #0078D4)' : 'var(--colorNeutralForeground2, #424242)',
-              cursor: 'pointer',
-              padding: 0,
-            }}
-          >
-            <FitToScreenIcon size={14} />
-          </button>
-
-          <button
-            onClick={handleToggleLock}
-            title={isLocked ? 'Unlock Position' : 'Lock Position'}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '26px',
-              height: '26px',
-              borderRadius: '4px',
-              border: 'none',
-              backgroundColor: isLocked ? 'rgba(0, 120, 212, 0.12)' : 'transparent',
-              color: isLocked ? 'var(--themePrimary, #0078D4)' : 'var(--colorNeutralForeground2, #424242)',
-              cursor: 'pointer',
-              padding: 0,
-            }}
-          >
-            {isLocked ? <LockIcon size={13} color="var(--themePrimary, #0078D4)" /> : <UnlockIcon size={13} />}
-          </button>
-
-          {isSelected && (
-            <button
-              onClick={handleDelete}
-              title="Delete Document"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: '26px',
-                height: '26px',
-                borderRadius: '4px',
-                border: 'none',
-                backgroundColor: 'transparent',
-                color: 'var(--colorNeutralForeground2, #424242)',
-                cursor: 'pointer',
-                padding: 0,
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.color = '#E71224';
-                e.currentTarget.style.backgroundColor = 'rgba(231, 18, 36, 0.1)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.color = 'var(--colorNeutralForeground2, #424242)';
-                e.currentTarget.style.backgroundColor = 'transparent';
-              }}
-            >
-              <DeleteIcon size={13} />
-            </button>
-          )}
         </div>
       </div>
 

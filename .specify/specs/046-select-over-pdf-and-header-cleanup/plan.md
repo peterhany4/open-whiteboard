@@ -14,7 +14,7 @@ Milestone 46 brings normal `Select` tool behavior over PDFs into parity with `La
 
 ### 1. Natural PDF Width & Layering (`src/canvas/CanvasViewport.tsx`)
 - In `insertPdfDocument`:
-  - Query page 1's unscaled viewport (`const firstVp = (await pdfDoc.getPage(1)).getViewport({ scale: 1.0 })`).
+  - Query page 1 once at scale 1.0 (`const firstPage = await pdfDoc.getPage(1); const firstVp = firstPage.getViewport({ scale: 1.0 });`) and reuse `firstVp` in the page-height loop.
   - Compute `targetWidth = Math.min(1400, Math.max(420, Math.round(firstVp.width * (96 / 72))))`.
   - Set `zIndex: 70` (matching `PDFDocumentWidget.tsx` visual cap `<= 80`) so `sceneStore.getAllEntities()` places highlighters (`90`) and pen strokes (`200`) cleanly above unlocked PDFs.
 - In `handlePointerDown` (`activeTool === 'Select'`):
@@ -25,7 +25,7 @@ Milestone 46 brings normal `Select` tool behavior over PDFs into parity with `La
 - In `hitTestMarquee(box, isAdditive)`:
   - When `isPdfBackgroundEntity(entity)` is true, select only if `b.minX >= box.minX && b.maxX <= box.maxX && b.minY >= box.minY && b.maxY <= box.maxY` (full enclosure, matching `LassoTool.ts`).
 - In `findTopEntityAtPoint(p, hitMargin)`:
-  - Check unlocked non-PDF entities first, then PDF entities only if explicitly targeted or in Pass 2; never let an unlocked PDF page body shadow foreground strokes/highlighters/notes.
+  - Skip `isPdfBackgroundEntity` entities in both unlocked and locked passes so a PDF page body never shadows foreground strokes/highlighters/notes; PDFs are selected through their header or a fully enclosing marquee.
 
 ### 3. PDF Widget & Header Streamlining (`src/components/canvas/PDFDocumentWidget.tsx`)
 - **Header Cleanup**:

@@ -39,10 +39,21 @@ export function distToSegment(p: Point, v: Point, w: Point): number {
 }
 
 /**
+ * PDF documents and their rasterized page layers are background surfaces.
+ * Foreground ink and objects placed on a PDF must always win hit testing.
+ */
+export function isPdfBackgroundEntity(entity: CanvasEntity): boolean {
+  return entity.type === 'pdf_document' || (entity.type === 'image' && entity.id.startsWith('pdf_'));
+}
+
+/**
  * Finds the topmost visual entity under point p (highest zIndex first).
  * Prioritizes unlocked entities (Pass 1). If no unlocked entity is hit at point p,
  * falls back to topmost locked entities (Pass 2) so locked objects can be selected
  * and unlocked.
+ *
+ * PDF backgrounds are deliberately excluded: they are selected through their
+ * header (`.wb-pdf-header`) or a fully enclosing marquee, never a page-body click.
  */
 export function findTopEntityAtPoint(p: Point, hitMargin: number = 6): CanvasEntity | null {
   const allEntities = sceneStore.getAllEntities();
@@ -50,6 +61,9 @@ export function findTopEntityAtPoint(p: Point, hitMargin: number = 6): CanvasEnt
   // Pass 1: Check unlocked entities in descending visual order
   for (let i = allEntities.length - 1; i >= 0; i--) {
     const entity = allEntities[i];
+    if (isPdfBackgroundEntity(entity)) {
+      continue;
+    }
     const isLocked = Boolean(entity.isLocked || (entity.type === 'image' && (entity as any).isLockedToBackground));
     if (isLocked) {
       continue;
@@ -85,6 +99,9 @@ export function findTopEntityAtPoint(p: Point, hitMargin: number = 6): CanvasEnt
   // Pass 2: Fallback to locked entities in descending visual order
   for (let i = allEntities.length - 1; i >= 0; i--) {
     const entity = allEntities[i];
+    if (isPdfBackgroundEntity(entity)) {
+      continue;
+    }
     const isLocked = Boolean(entity.isLocked || (entity.type === 'image' && (entity as any).isLockedToBackground));
     if (!isLocked) {
       continue;
@@ -323,6 +340,12 @@ export class SelectToolEngine {
         }
 
         if (strokeHit) {
+          hitIds.push(entity.id);
+        }
+      } else if (isPdfBackgroundEntity(entity)) {
+        // PDFs are only captured when the marquee fully encloses all four
+        // corners, so foreground selections over a PDF never drag it along.
+        if (b.minX >= box.minX && b.maxX <= box.maxX && b.minY >= box.minY && b.maxY <= box.maxY) {
           hitIds.push(entity.id);
         }
       } else {

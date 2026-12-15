@@ -1084,20 +1084,21 @@ Quality Gates & Execution Steps:
 ### Milestone 46: Select Tool Over PDFs & PDF Header Streamlining
 > **Spec Kit:** `.specify/specs/046-select-over-pdf-and-header-cleanup/`
 
-- [ ] **46.1 Normal Select Tool Parity Over PDF Layers (`src/canvas/CanvasViewport.tsx`, `src/tools/SelectTool.ts`, `src/components/canvas/PDFDocumentWidget.tsx`):**
+- [x] **46.1 Normal Select Tool Parity Over PDF Layers (`src/canvas/CanvasViewport.tsx`, `src/tools/SelectTool.ts`, `src/components/canvas/PDFDocumentWidget.tsx`):**
   - In `CanvasViewport.tsx` (`insertPdfDocument`), set initial `zIndex: 70` (below highlighters at `90` and pen strokes at `200`).
   - In `CanvasViewport.tsx` (`handlePointerDown` for `Select`), remove `[id^="pdf-"], [id^="wb-pdf-"]` from the blanket `isInteractive` block (keeping `.wb-pdf-header`) so rectangular marquee drags start cleanly over PDF pages.
   - In `SelectTool.ts`, require full 4-corner marquee enclosure (`b.minX >= box.minX && b.maxX <= box.maxX && b.minY >= box.minY && b.maxY <= box.maxY`) for `pdf_document` and `pdf_*` image layers in `hitTestMarquee` (matching `LassoTool.ts`), and prioritize foreground non-PDF entities over PDF layers in `findTopEntityAtPoint`.
   - In `PDFDocumentWidget.tsx`, remove page-body PDF auto-selection from `handlePointerDown` and gate `PDFPageItem` text selection to `e.altKey || e.detail >= 2` so normal clicks and marquee drags over annotated PDF text flow to `SelectTool`.
-- [ ] **46.2 Natural PDF Upload Width & Header Button Cleanup (`src/canvas/CanvasViewport.tsx`, `src/components/canvas/PDFDocumentWidget.tsx`):**
+- [x] **46.2 Natural PDF Upload Width & Header Button Cleanup (`src/canvas/CanvasViewport.tsx`, `src/components/canvas/PDFDocumentWidget.tsx`):**
   - In `insertPdfDocument`, compute `targetWidth = Math.min(1400, Math.max(420, Math.round(firstVp.width * (96 / 72))))` instead of hardcoded `600`.
   - In `PDFDocumentWidget.tsx`, remove `handleToggleFitWidth`, `handleToggleLock`, `handleDelete`, and the Fit Width, Lock/Unlock, and Delete buttons from `.wb-pdf-header` (since Lock and Delete already exist in `SelectionOverlay`'s floating action bar).
   - Update `handleHeaderPointerDown` to select `docEntity.id` on click even when `isLocked === true` (without dragging), keeping locked PDFs unlockable/deletable via `SelectionOverlay`.
-- [ ] **46.3 Quality Gates, Automated Verification, Build & Git Sync:**
+- [x] **46.3 Quality Gates, Automated Verification, Build & Git Sync:**
   - Run `clean-code-guard` on modified `src/` files.
   - Author `scratch/test_milestone46_select_pdf_header.js` and audit with `test-guard`.
   - Run `node scratch/test_milestone46_select_pdf_header.js`, `node scratch/test_milestone41_highlighter_rebuild.js`, and `npm run build` (0 errors).
   - Update `Plan.md` checkboxes & Section 4, run `docs-guard`, and commit/push.
+  - **Verification:** Milestone 46 suite (19 checks: PDF background classification, foreground click priority over high-z PDFs, locked-PDF click immunity, 4-corner marquee enclosure for `pdf_document` and `pdf_*` layers, locked-PDF marquee immunity, CSS-DPI width formula evaluated from source, Select-mode pointerdown selector, header control removal, text-selection gate, locked-header selectability) passes 19/19; Milestone 41 suite passes 50/50; `npm run build` succeeds with 0 renderer/electron errors.
 
 ---
 
@@ -1130,8 +1131,8 @@ Quality Gates & Execution Steps:
 ## 4. Session Handoff & Resume Tracker
 > **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
 
-- **Last Completed Sub-Task:** `Milestone 45 Approved (Phase 3 Review Passed): GitHubIcon + BoardGalleryHeader repo link, getShortcutCatalog() + TopBar shortcuts popover (#wb-shortcuts-btn / #wb-shortcuts-popover), and selectionStore.clearSelection() on Pen/Highlighter/Laser/Eraser/Lasso tool switches verified. 7/7 M45 suites, 11/11 M38 suites pass, npm run build clean.`
-- **Current Active Sub-Task:** `Milestone 45 Complete & Approved. Ready for Milestone 46.`
-- **Active Spec Kit Path:** `.specify/specs/046-select-over-pdf-and-header-cleanup/tasks.md`
-- **Next Recommended Action for Gemini (agy):** *Conduct Phase 3 Architectural Review & Sign-Off once OpenCode completes Milestone 46 (then proceed to Milestone 47 → 48).*
-- **Next Recommended Action for OpenCode:** `Execute Milestone 46 following .specify/specs/046-select-over-pdf-and-header-cleanup/tasks.md.`
+- **Last Completed Sub-Task:** `Milestone 46 Complete: Select tool click/marquee parity over PDFs (PDF page bodies pass pointerdown to SelectTool; PDFs select only via header or full 4-corner marquee; foreground ink/notes always win hit testing), PDF imports at clamped CSS-DPI natural width, and PDF header streamlined to badge/title/page-count (Fit Width, Lock, Delete removed; locked headers still selectable). 19/19 M46 checks, 50/50 M41 checks pass, npm run build clean.`
+- **Current Active Sub-Task:** `Milestone 46 Complete. Ready for Milestone 47.`
+- **Active Spec Kit Path:** `.specify/specs/047-precision-zoom-and-live-thumbnails/tasks.md`
+- **Next Recommended Action for Gemini (agy):** *Conduct Phase 3 Architectural Review & Sign-Off once OpenCode completes Milestone 47 (then proceed to Milestone 48).*
+- **Next Recommended Action for OpenCode:** `Execute Milestone 47 following .specify/specs/047-precision-zoom-and-live-thumbnails/tasks.md.`
