@@ -364,9 +364,9 @@ export async function runAllTests() {
     const exportSource = readSource('src/tools/ExportEngine.ts');
     assert.ok(exportSource.includes("case 'pdf_document':"));
     assert.ok(exportSource.includes('PDF_PREVIEW_TIMEOUT_MS = 2500'));
-    assert.ok(exportSource.includes("await import('pdfjs-dist')"));
+    assert.ok(exportSource.includes('await loadPdfJs()'));
     assert.ok(exportSource.includes('getThumbnailFrameBounds(sorted, pdfAspectRatios)'));
-    assert.ok(exportSource.includes('pdfPreviewCache.set(doc.id, preview)'));
+    assert.ok(exportSource.includes('cachePdfPreview(doc.id, preview)'));
   });
 
   // 5. boardStore thumbnail persistence

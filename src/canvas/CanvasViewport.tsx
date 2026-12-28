@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { lazy, Suspense, useRef, useEffect, useState, useCallback } from 'react';
 import { useCanvasStore, canvasStore } from '../store/canvasStore';
 import { useVisibleEntities, sceneStore } from '../store/sceneStore';
 import { selectionStore } from '../store/selectionStore';
@@ -25,12 +25,17 @@ import type { CanvasEntity, PDFDocumentEntity } from './sceneGraph';
 import { EFFECT_GRADIENT_STOPS, calculateStrokeGradientCoords } from './effectGradients';
 import { GridBackground } from './GridBackground';
 import { CanvasEntities } from './CanvasEntities';
-import { PdfPagePickerModal } from '../components/pdf/PdfPagePickerModal';
 import { historyManager } from './history';
-import * as pdfjsLib from 'pdfjs-dist';
+import { loadPdfJs, PDF_CMAP_URL } from './pdfLoader';
 import { dataUrlToUint8Array } from '../canvas/pdfBytes';
 import { toastStore } from '../store/toastStore';
 import { parseClipboardPayload, pasteEntities, getClipboardEntities, pasteImageBlob, pastePlainText, clearInMemoryClipboardBuffer } from '../tools/clipboard';
+
+const PdfPagePickerModal = lazy(() =>
+  import('../components/pdf/PdfPagePickerModal').then((module) => ({
+    default: module.PdfPagePickerModal,
+  }))
+);
 
 function resolveBaseCursor(
   isPanning: boolean,
@@ -275,10 +280,11 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
       if (!dataUrl) return;
 
       try {
+        const pdfjsLib = await loadPdfJs();
         const bytes = dataUrlToUint8Array(dataUrl);
         const loadingTask = pdfjsLib.getDocument({
           data: bytes,
-          cMapUrl: 'https://unpkg.com/pdfjs-dist@6.4.299/cmaps/',
+          cMapUrl: PDF_CMAP_URL,
           cMapPacked: true,
         });
         const pdfDoc = await loadingTask.promise;
@@ -1770,10 +1776,12 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
 
       {/* Open Whiteboard PDF Page Picker Modal */}
       {pdfPickerFile && (
-        <PdfPagePickerModal
-          file={pdfPickerFile}
-          onClose={() => setPdfPickerFile(null)}
-        />
+        <Suspense fallback={null}>
+          <PdfPagePickerModal
+            file={pdfPickerFile}
+            onClose={() => setPdfPickerFile(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

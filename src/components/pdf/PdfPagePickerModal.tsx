@@ -11,8 +11,8 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import type * as pdfjsLib from 'pdfjs-dist';
+import { loadPdfJs, PDF_CMAP_URL } from '../../canvas/pdfLoader';
 import { sceneStore } from '../../store/sceneStore';
 import { selectionStore } from '../../store/selectionStore';
 import { historyManager } from '../../canvas/history';
@@ -25,13 +25,6 @@ import {
   CheckmarkIcon,
   LockIcon,
 } from '../../assets/icons';
-
-// Initialize PDF.js worker using local Vite asset URL with CDN fallback
-if (typeof window !== 'undefined') {
-  pdfjsLib.GlobalWorkerOptions.workerSrc =
-    pdfjsWorker ||
-    `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
-}
 
 export interface PdfPickerModalProps {
   file: File | null;
@@ -83,9 +76,10 @@ export const PdfPagePickerModal: React.FC<PdfPickerModalProps> = ({ file, onClos
         if (!arrayBuffer) throw new Error('Empty file buffer');
 
         setLoadingProgress('Loading document structure...');
+        const pdfjsLib = await loadPdfJs();
         const loadingTask = pdfjsLib.getDocument({
           data: arrayBuffer,
-          cMapUrl: 'https://unpkg.com/pdfjs-dist@6.4.299/cmaps/',
+          cMapUrl: PDF_CMAP_URL,
           cMapPacked: true,
         });
 

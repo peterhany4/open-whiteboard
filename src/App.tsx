@@ -1,59 +1,29 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { ThemeProvider } from './theme';
-import { CanvasViewport } from './canvas';
-import { TopBar } from './components/header';
-import { CreateFlyout } from './components/create';
-import { InkToolbar } from './components/toolbar';
-import { ZoomHUD } from './components/hud';
-import { BoardGallery } from './components/home';
 import { useBoardSelector, boardStore } from './store/boardStore';
 import { shortcutEngine } from './tools/ShortcutEngine';
 
-import { Toast } from './components/common/Toast';
+const BoardGallery = lazy(() =>
+  import('./components/home/BoardGallery').then((module) => ({
+    default: module.BoardGallery,
+  }))
+);
 
-function WhiteboardCanvas() {
+const WhiteboardCanvas = lazy(() =>
+  import('./components/WhiteboardCanvas').then((module) => ({
+    default: module.WhiteboardCanvas,
+  }))
+);
+
+function ShellFallback() {
   return (
     <div
-      className="whiteboard-app-container"
       style={{
         width: '100%',
         height: '100%',
-        position: 'relative',
-        overflow: 'hidden',
-        touchAction: 'none',
-        userSelect: 'none',
-        WebkitUserSelect: 'none',
+        backgroundColor: 'var(--wb-canvas-background, #FFFFFF)',
       }}
-    >
-      {/* 1. Top Board Header (Milestone 1.4 & 7.3) */}
-      <TopBar />
-
-      {/* 2. Left "Create" Flyout Panel (Milestone 1.4) */}
-      <CreateFlyout />
-
-      {/* 3. Interactive Infinite Canvas with Camera Matrix (Milestone 2.1) */}
-      <CanvasViewport>
-        <div
-          id="whiteboard-canvas-root"
-          style={{
-            position: 'absolute',
-            width: '100%',
-            height: '100%',
-            pointerEvents: 'none',
-            touchAction: 'none',
-          }}
-        />
-      </CanvasViewport>
-
-      {/* 4. Floating Ink Ribbon Bar (Milestone 1.3) */}
-      <InkToolbar />
-
-      {/* 5. Bottom-Right Zoom & Dark Mode HUD Pill (Milestone 1.4) */}
-      <ZoomHUD />
-
-      {/* 6. Feedback Toast Banner (Milestone 19.2) */}
-      <Toast />
-    </div>
+    />
   );
 }
 
@@ -68,7 +38,11 @@ function MainShell() {
     };
   }, []);
 
-  return currentView === 'gallery' ? <BoardGallery /> : <WhiteboardCanvas />;
+  return (
+    <Suspense fallback={<ShellFallback />}>
+      {currentView === 'gallery' ? <BoardGallery /> : <WhiteboardCanvas />}
+    </Suspense>
+  );
 }
 
 export function App() {

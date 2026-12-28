@@ -1092,21 +1092,22 @@ This project operates on a **Single-Agent Architecture** governed by **GitHub Sp
 
 ---
 
-### Milestone 48B: Bundle Splitting, Lazy PDF.js, Preview Cache & Vercel Headers (Planned — After 48A)
+### Milestone 48B: Bundle Splitting, Lazy PDF.js, Preview Cache & Vercel Headers (APPROVED)
 > **Spec Kit:** `.specify/specs/048b-bundle-splitting-vercel-cache/`  
 > **Skills Gate:** `vercel-react-best-practices`, `vercel-optimize` (platform/static rules), `clean-code-guard`, `react-ui-guard`, `test-guard`, `docs-guard`  
-> **Baseline:** `dist/assets/index-D1LaR45U.js` = `1,001.5 kB` (`~292.3 kB` gzip); `pdf.worker.min` = `1,234.7 kB`; `[INEFFECTIVE_DYNAMIC_IMPORT]` warning present.
+> **Before → After:** `dist/assets/index-*.js` = `1,027.59 kB` (`292.84 kB` gzip) → **`101.87 kB` (`29.95 kB` gzip)** (`-90.1%`); `pdfjs` = `430.38 kB` (`129.53 kB` gzip, lazy); `react-vendor` = `218.75 kB` (`68.27 kB` gzip); `WhiteboardCanvas` = `204.44 kB` (`45.95 kB` gzip); `BoardGallery` = `20.18 kB` (`5.18 kB` gzip); `PdfPagePickerModal` = `11.18 kB` (`3.70 kB` gzip); `pdf.worker.min` = `1,264.34 kB`. `0` `[INEFFECTIVE_DYNAMIC_IMPORT]` / `> 500 kB` warnings.
 
-- [ ] **48B.1 Lazy PDF.js Loader & LRU Preview Cache (`src/canvas/pdfLoader.ts`, `CanvasViewport.tsx`, `PDFDocumentWidget.tsx`, `PdfPagePickerModal.tsx`, `ExportEngine.ts`):**
+- [x] **48B.1 Lazy PDF.js Loader & LRU Preview Cache (`src/canvas/pdfLoader.ts`, `CanvasViewport.tsx`, `PDFDocumentWidget.tsx`, `PdfPagePickerModal.tsx`, `ExportEngine.ts`):**
   - Create `src/canvas/pdfLoader.ts` (`loadPdfJs()`, centralized `PDF_CMAP_URL = 'https://unpkg.com/pdfjs-dist@6.4.299/cmaps/'` — avoiding copying 169 CJK files / ~1.11 MB into builds).
   - Migrate all static `pdfjs-dist` imports to `import type` + `await loadPdfJs()`, eliminating `[INEFFECTIVE_DYNAMIC_IMPORT]`.
-  - Convert `pdfPreviewCache` in `ExportEngine.ts` to a 24-entry LRU cache and export `evictPdfPreview(docId)`.
-- [ ] **48B.2 Code Splitting & Vercel Static Caching (`App.tsx`, `CanvasViewport.tsx`, `vite.config.ts`, `vercel.json`):**
+  - Convert `pdfPreviewCache` in `ExportEngine.ts` to a 24-entry LRU cache and export `evictPdfPreview(docId)` (evicted on document deletion in `PDFDocumentWidget.tsx`, not on frustum culling unmount).
+- [x] **48B.2 Code Splitting & Vercel Static Caching (`App.tsx`, `src/components/WhiteboardCanvas.tsx`, `CanvasViewport.tsx`, `vite.config.ts`, `vercel.json`):**
   - Lazy-load `PdfPagePickerModal` and `WhiteboardCanvas`/`BoardGallery` via `React.lazy` + `Suspense`.
-  - Configure Vite 8 chunk splitting so main entry chunk is `< 500 kB`.
+  - Configure Vite 8 Rolldown `codeSplitting.groups` (`react-vendor`, `pdfjs`) so main entry chunk is `101.87 kB` (`< 500 kB`).
   - Add `Cache-Control: public, max-age=31536000, immutable` for `/assets/(.*)` in `vercel.json`.
-- [ ] **48B.3 Quality Gates, Verification, Docs Sync & Push:**
+- [x] **48B.3 Quality Gates, Verification, Docs Sync & Push:**
   - Run `clean-code-guard` + `react-ui-guard`, author `scratch/test_milestone48b_bundle_cache.js` (`test-guard`), verify all suites + `npm run build` with before/after chunk sizes, update `Plan.md`, commit, and push.
+  - **Verification:** M48B (`3/3`), M48A (`4/4`), M47 (`25/25`), M46 (`19/19`), M45, M42 (`27/27`), M41 (`50/50`), and M38 (`11/11`) all pass; `npm run build` exited `0` in `444ms` with zero chunk/import warnings.
 
 ---
 
@@ -1133,7 +1134,7 @@ This project operates on a **Single-Agent Architecture** governed by **GitHub Sp
 ## 4. Session Resume Tracker
 > **Single-Agent Protocol:** Update these fields before concluding each milestone or session so work resumes cleanly in Gemini (`agy` CLI).
 
-- **Last Completed Sub-Task:** `Milestone 48A APPROVED & Shipped: Added cloneEntitySnapshot/cloneEntitySnapshots (replaced all 5 drag JSON deep-clones), isolated CanvasViewport hover cursor to DOM refs + rAF with resolveBaseCursor(), memoized useVisibleEntities/CanvasEntities/RenderStroke, added useBoardSelector/useIsEntitySelected/useIsEntityEditing, and migrated 6 shell components + 7 canvas widgets to granular selectors. Verified M48A (4/4), M47 (25/25), M46 (19/19), M45, M42 (27/27), M41 (50/50), M38 (11/11), and npm run build (0 errors).`
-- **Current Active Sub-Task:** `Ready to Execute Milestone 48B (then Milestone 49, then post-milestone optimization audit).`
-- **Active Spec Kit Path:** `.specify/specs/048b-bundle-splitting-vercel-cache/tasks.md`
-- **Next Recommended Action:** *Read `Plan.md` and `.specify/memory/constitution.md`, then execute Milestone 48B following `.specify/specs/048b-bundle-splitting-vercel-cache/tasks.md`.*
+- **Last Completed Sub-Task:** `Milestone 48B APPROVED & Shipped: Created lazy src/canvas/pdfLoader.ts (PDF_CMAP_URL + cached loadPdfJs()), migrated all 4 PDF.js call sites, converted pdfPreviewCache to 24-entry LRU with evictPdfPreview(), lazy-loaded BoardGallery/WhiteboardCanvas/PdfPagePickerModal, configured Vite 8 Rolldown chunk splitting (entry chunk 1,027.59 kB → 101.87 kB, -90.1%, 0 warnings), and added immutable /assets/* Cache-Control headers in vercel.json. All suites M38–M48B and npm run build passed.`
+- **Current Active Sub-Task:** `Ready to Execute Milestone 49 (Responsive Design Across Phones, Tablets & Device Resolutions), then run fresh post-milestone optimization audit.`
+- **Active Spec Kit Path:** `.specify/specs/049-responsive-devices-and-resolutions/tasks.md`
+- **Next Recommended Action:** *Read `Plan.md` and `.specify/memory/constitution.md`, then execute Milestone 49 following `.specify/specs/049-responsive-devices-and-resolutions/tasks.md`.*

@@ -24,7 +24,7 @@ import type {
   PDFDocumentEntity,
 } from '../canvas/sceneGraph';
 import { dataUrlToUint8Array } from '../canvas/pdfBytes';
-import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { loadPdfJs, PDF_CMAP_URL } from '../canvas/pdfLoader';
 import { penTool } from './PenTool';
 import {
   buildEffectGradientSvgDefs,
@@ -46,8 +46,32 @@ const PDF_PAGE_ASPECT_RATIO = 1.414;
 const MIN_VISIBLE_STROKE_PX = 1.25;
 const PDF_PREVIEW_TIMEOUT_MS = 2500;
 
-/** Page-1 previews keyed by document id, shared across thumbnail generations. */
+export const MAX_PDF_PREVIEW_CACHE = 24;
+
+/** Bounded LRU page-1 previews keyed by document id, shared across thumbnail generations. */
 const pdfPreviewCache = new Map<string, HTMLCanvasElement>();
+
+/** Evicts a cached PDF page-1 preview (e.g. when the document is deleted from the scene). */
+export function evictPdfPreview(docId: string): void {
+  pdfPreviewCache.delete(docId);
+}
+
+/** Inserts or promotes a PDF preview in the LRU cache, evicting oldest entries beyond the cap. */
+export function cachePdfPreview(docId: string, preview: HTMLCanvasElement): void {
+  if (pdfPreviewCache.has(docId)) {
+    pdfPreviewCache.delete(docId);
+  }
+  pdfPreviewCache.set(docId, preview);
+  while (pdfPreviewCache.size > MAX_PDF_PREVIEW_CACHE) {
+    const oldestKey = pdfPreviewCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    pdfPreviewCache.delete(oldestKey);
+  }
+}
+
+export function getPdfPreviewCacheKeys(): string[] {
+  return Array.from(pdfPreviewCache.keys());
+}
 
 /**
  * Enforces a minimum on-screen stroke width so thin ink stays visible after a
@@ -578,13 +602,18 @@ export class ExportEngine {
     doc: PDFDocumentEntity
   ): Promise<HTMLCanvasElement | null> {
     const cached = pdfPreviewCache.get(doc.id);
-    if (cached) return cached;
+    if (cached) {
+      // Promote entry to most-recently-used position.
+      pdfPreviewCache.delete(doc.id);
+      pdfPreviewCache.set(doc.id, cached);
+      return cached;
+    }
 
     const preview = await this.withTimeout(
       this.rasterizePdfPageOne(doc),
       PDF_PREVIEW_TIMEOUT_MS
     );
-    if (preview) pdfPreviewCache.set(doc.id, preview);
+    if (preview) cachePdfPreview(doc.id, preview);
     return preview;
   }
 
@@ -611,16 +640,11 @@ export class ExportEngine {
   ): Promise<HTMLCanvasElement | null> {
     if (!doc.pdfData) return null;
 
-    const pdfjsLib = await import('pdfjs-dist');
-    if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
-      pdfjsLib.GlobalWorkerOptions.workerSrc =
-        pdfjsWorker ||
-        `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
-    }
+    const pdfjsLib = await loadPdfJs();
 
     const loadingTask = pdfjsLib.getDocument({
       data: dataUrlToUint8Array(doc.pdfData),
-      cMapUrl: 'https://unpkg.com/pdfjs-dist@6.4.299/cmaps/',
+      cMapUrl: PDF_CMAP_URL,
       cMapPacked: true,
     });
     const pdf = await loadingTask.promise;

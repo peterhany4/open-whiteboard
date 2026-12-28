@@ -10,8 +10,9 @@
  */
 
 import React, { memo, useState, useEffect, useRef } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import type * as pdfjsLib from 'pdfjs-dist';
+import { loadPdfJs, PDF_CMAP_URL } from '../../canvas/pdfLoader';
+import { evictPdfPreview } from '../../tools/ExportEngine';
 import type {
   CanvasEntity,
   InkStrokeEntity,
@@ -32,13 +33,6 @@ import { dataUrlToUint8Array } from '../../canvas/pdfBytes';
 import {
   DocumentPDFIcon,
 } from '../../assets/icons';
-
-// Ensure PDF.js worker is properly configured
-if (typeof window !== 'undefined' && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
-  pdfjsLib.GlobalWorkerOptions.workerSrc =
-    pdfjsWorker ||
-    `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
-}
 
 import {
   extractPageGlyphs,
@@ -195,6 +189,7 @@ const PDFPageItem: React.FC<PDFPageItemProps> = memo(
               textContainer.style.setProperty('--text-scale-factor', `${scale}`);
 
               try {
+                const pdfjsLib = await loadPdfJs();
                 const textLayer = new pdfjsLib.TextLayer({
                   textContentSource: textContent,
                   container: textContainer,
@@ -522,10 +517,13 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
 
   const isLocked = Boolean(docEntity.isLocked);
 
-  // Unregister text lines when PDF document widget is removed
+  // Unregister text lines and free cached thumbnail preview when deleted from scene
   useEffect(() => {
     return () => {
       pdfTextRegistry.unregisterDoc(docEntity.id);
+      if (!sceneStore.getEntity(docEntity.id)) {
+        evictPdfPreview(docEntity.id);
+      }
     };
   }, [docEntity.id]);
 
@@ -566,17 +564,21 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
   // Load PDF document proxy and calculate page heights immediately up-front
   useEffect(() => {
     let isCancelled = false;
+    let loadTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
     setIsLoading(true);
 
-    const loadTask = pdfjsLib.getDocument({
-      data: dataUrlToUint8Array(docEntity.pdfData),
-      cMapUrl: 'https://unpkg.com/pdfjs-dist@6.4.299/cmaps/',
-      cMapPacked: true,
-    });
-
-    loadTask.promise
+    loadPdfJs()
+      .then((pdfjsLib) => {
+        if (isCancelled) return null;
+        loadTask = pdfjsLib.getDocument({
+          data: dataUrlToUint8Array(docEntity.pdfData),
+          cMapUrl: PDF_CMAP_URL,
+          cMapPacked: true,
+        });
+        return loadTask.promise;
+      })
       .then(async (loadedDoc) => {
-        if (isCancelled) return;
+        if (!loadedDoc || isCancelled) return;
 
         const count = loadedDoc.numPages;
         const heights: { [pageNum: number]: number } = {};
@@ -633,7 +635,7 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
 
     return () => {
       isCancelled = true;
-      loadTask.destroy().catch(() => {});
+      loadTask?.destroy().catch(() => {});
     };
   }, [docEntity.pdfData, docEntity.id]);
 
