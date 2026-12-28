@@ -206,12 +206,31 @@ function test_hot_path_and_selector_source_contracts() {
   }
 }
 
+function test_board_gallery_subscribes_to_boards_and_filters_memoized() {
+  // Regression (M48A): BoardGallery previously skipped subscribing to s.boards,
+  // leaving deleted/renamed/duplicated boards stale in the Whiteboard Picker.
+  const gallery = readText('src/components/home/BoardGallery.tsx');
+  assert.ok(
+    gallery.includes('useBoardSelector((s) => s.boards)'),
+    'BoardGallery must subscribe to s.boards so delete/rename/duplicate re-render immediately'
+  );
+  assert.ok(
+    !gallery.includes('boardStore.getFilteredBoards()'),
+    'BoardGallery must filter the subscribed boards array rather than calling an unsubscribed getter'
+  );
+  assert.ok(
+    gallery.includes('useMemo(') && gallery.includes('[boards, searchQuery]'),
+    'BoardGallery should memoize filteredBoards on [boards, searchQuery]'
+  );
+}
+
 export async function runAllTests() {
   const cases: [string, () => void][] = [
     ['test_pdf_and_image_snapshot_shares_heavy_payload_and_clones_bounds', test_pdf_and_image_snapshot_shares_heavy_payload_and_clones_bounds],
     ['test_stroke_and_note_snapshots_clone_nested_mutable_arrays', test_stroke_and_note_snapshots_clone_nested_mutable_arrays],
     ['test_selection_store_entity_queries_track_exact_ids', test_selection_store_entity_queries_track_exact_ids],
     ['test_hot_path_and_selector_source_contracts', test_hot_path_and_selector_source_contracts],
+    ['test_board_gallery_subscribes_to_boards_and_filters_memoized', test_board_gallery_subscribes_to_boards_and_filters_memoized],
   ];
 
   for (const [name, fn] of cases) {

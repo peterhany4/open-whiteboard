@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useBoardSelector, boardStore } from '../../store/boardStore';
 import { useTheme } from '../../theme';
 import { BoardGalleryHeader } from './BoardGalleryHeader';
@@ -8,6 +8,7 @@ import { SearchIcon } from '../../assets/icons';
 import { useIsPhone, useViewportSelector } from '../../hooks/useViewport';
 
 export const BoardGallery: React.FC = () => {
+  const boards = useBoardSelector((s) => s.boards);
   const searchQuery = useBoardSelector((s) => s.searchQuery);
   const isLoading = useBoardSelector((s) => s.isLoading);
   const { mode } = useTheme();
@@ -18,7 +19,11 @@ export const BoardGallery: React.FC = () => {
     boardStore.initialize();
   }, []);
 
-  const filteredBoards = boardStore.getFilteredBoards();
+  const filteredBoards = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return boards;
+    return boards.filter((b) => b.title.toLowerCase().includes(q));
+  }, [boards, searchQuery]);
 
   return (
     <div
