@@ -1,111 +1,66 @@
 # Open Whiteboard — REA Investigation & Full Recreation Master Plan (`plan.md`)
 
-## 1. Agent Operating Rules & Multi-Agent Protocol (Spec Kit + REA + Dual Agents)
+## 1. Agent Operating Rules & Single-Agent Protocol (Spec Kit + REA + Gemini)
 
-This project operates on a strict **Dual-Agent Architecture** governed by **GitHub Spec Kit** (`.specify/memory/constitution.md`), **REA (`morluto/rea`)**, and automated **Guard Skills**.
+This project operates on a **Single-Agent Architecture** governed by **GitHub Spec Kit** (`.specify/memory/constitution.md`), **REA (`morluto/rea`)**, and automated **Quality & Optimization Guard Skills** under `~\.agents\skills\`.
 
-### Role Definitions & Division of Labor
+### Role Definition & Capabilities
 
 ```
 ┌────────────────────────────────────────────────────────┐
-│  Agent Alpha: Gemini 3.8 Flash (agy CLI)                │
-│  Role: Architect, REA Investigator & Reviewer          │
-│  Tools: REA (mcp/rea), Web Search, docs-guard,         │
-│         vercel-react-best-practices, vercel-optimize   │
-│  Scope: Reverse engineering, milestone planning,       │
-│         spec.md / plan.md / tasks.md authoring,         │
-│         and Phase 3 Architectural Review & Sign-Off.   │
-│  Rule: ZERO unsolicited production coding in src/.     │
-└──────────────────────────┬─────────────────────────────┘
-                           │ 1. Handoff Brief
-                           ▼
-┌────────────────────────────────────────────────────────┐
-│  Agent Beta: DeepSeek V4.1 Flash (OpenCode)            │
-│  Role: Lead Implementer, Test Author & Builder         │
-│  Tools: clean-code-guard, test-guard, docs-guard, git, │
-│         vercel-react-best-practices, vercel-optimize   │
-│  Scope: Writing code in src/, test scripts in scratch/,│
-│         verifying npm run build, checking off tasks,   │
-│         and committing/pushing to GitHub.              │
+│  Gemini (agy CLI)                                      │
+│  Role: Architect, REA Investigator, Lead Implementer   │
+│        & Self-Reviewer                                 │
+│  Skills: REA (mcp/rea), Web Search, speckit-*,         │
+│          docs-guard, clean-code-guard, react-ui-guard, │
+│          test-guard, vercel-react-best-practices,      │
+│          vercel-optimize, git                          │
+│  Scope: Reverse engineering, Spec Kit authoring,       │
+│         src/ implementation, scratch/ test authoring,    │
+│         build & self-review, checklist sync, git push. │
 │  Rule: Strict adherence to Spec Kit tasks; no drift.   │
 └──────────────────────────┬─────────────────────────────┘
-                           │ 2. Implementation & Git Commit
+                           │
                            ▼
-┌────────────────────────────────────────────────────────┐
-│  Phase 3: Architectural Review & Sign-Off (Gemini)      │
-│  Scope: Diff audit, test validation, build sanity,     │
-│         and Milestone Approval or Fix Brief.           │
-└────────────────────────────────────────────────────────┘
+   Phase 1: Plan & Spec  ──►  Phase 2: Implement & Gates
+                           ──►  Phase 3: Self-Review, Approve & Push
 ```
 
 ---
 
-### Step-by-Step Multi-Agent Lifecycle
+### Step-by-Step Single-Agent Lifecycle
 
-#### Phase 1: Architecture, REA & Spec Kit (Gemini 3.8 Flash — agy CLI)
+#### Phase 1: Architecture, REA & Spec Kit
 1. **Target Investigation:** Investigate Microsoft Whiteboard bundles or binaries with REA (`inspect_analysis_view`, `trace_javascript_semantics`, decompilation, CDP).
 2. **Spec Kit Authoring:**
    - Run `speckit-specify` → Create `.specify/specs/<feature>/spec.md` (user scenarios, acceptance criteria).
    - Run `speckit-plan` → Create `.specify/specs/<feature>/plan.md` (technical architecture + extracted REA evidence/formulas).
    - Run `speckit-tasks` → Create `.specify/specs/<feature>/tasks.md` (sequenced checklist).
-3. **Spec Audit (`docs-guard`):** Run `docs-guard` to eliminate documentation-vs-code drift and verify all referenced module IDs and symbols.
+3. **Quality Gate 1 (`docs-guard`):** Run `docs-guard` to eliminate documentation-vs-code drift and verify all referenced module IDs and symbols.
 4. **Master Plan Update:** Add the new Milestone and sub-tasks to Section 3 of `Plan.md`.
-5. **Mandatory OpenCode Handoff Brief:** Gemini **MUST** end the turn by outputting a copy-paste-ready Markdown prompt block explicitly crafted for OpenCode DeepSeek V4.1 Flash.
 
-#### Phase 2: Implementation & Quality Gates (DeepSeek V4.1 Flash — OpenCode)
-1. **Prompt Injection:** The user pastes the Gemini-generated brief into OpenCode.
-2. **Implementation:** DeepSeek implements the code in `src/` following `tasks.md`.
-3. **Quality Gate 1 (`clean-code-guard`):** Immediately audit changed code against Clean Code, SOLID, DRY, KISS, YAGNI, and LLM anti-patterns.
-4. **Test Authoring & Quality Gate 2 (`test-guard`):** Write `scratch/test_milestone<X>_<name>.js` and audit with `test-guard` for real assertions and edge-case coverage.
-5. **Build Verification:** Run `node scratch/test_*.js` and `npm run build` (must pass with 0 errors).
-6. **Sync & Git Push:** Mark completed items `[x]` in `tasks.md` and `Plan.md`, update Section 4, and commit/push to Git.
+#### Phase 2: Implementation & Quality Gates
+1. **Implementation:** Implement the code in `src/` following `.specify/specs/<feature>/tasks.md`.
+2. **Quality Gate 2 (`clean-code-guard` + `react-ui-guard`):** Immediately audit changed code in `src/` against Clean Code, SOLID, DRY, KISS, YAGNI, and LLM anti-patterns, plus run `react-ui-guard` on React `.tsx`/`.jsx` edits.
+3. **Test Authoring & Quality Gate 3 (`test-guard`):** Write `scratch/test_milestone<X>_<name>.js` (and `scratch/verify_*.ts` as needed) and audit with `test-guard` for real assertions and edge-case coverage.
+4. **Optimization Gate 5 (`vercel-react-best-practices` & `vercel-optimize`):** Apply on React/Vite changes and dedicated optimization milestones (re-renders, async waterfalls, bundle splitting, `vercel.json`).
+5. **Quality Gate 4 (Build & Sync):** Run `node scratch/test_*.js` and `npm run build` (must pass with 0 errors).
 
-#### Phase 3: Architectural Review & Milestone Sign-Off (Gemini 3.8 Flash — agy CLI)
-1. **Commit & Diff Audit:** Audit the Git commit / diff and modified files against `spec.md`, `plan.md`, `tasks.md`, and REA formulas.
-2. **Quality Verification:** Independently execute the test suite (`node scratch/test_*.js`) and production build (`npm run build`).
-3. **Sign-Off Verdict:**
-   - **APPROVED**: Formally sign off on milestone completion, verify `Plan.md` and `tasks.md` state, and transition to planning the next milestone.
-   - **CHANGES REQUESTED**: Output a targeted, copy-paste-ready **"Fix / Refinement Brief"** for DeepSeek detailing the specific issues and lines to adjust.
-
----
-
-### Mandatory OpenCode Handoff Prompt Template
-Whenever Agent Alpha (Gemini) completes a planning turn, it must output the following template:
-
-````markdown
-```text
-You are Agent Beta (Lead Implementer).
-Execute Milestone [X]: [Milestone Name] following .specify/specs/[feature-name]/tasks.md.
-
-Context & Evidence:
-- Specification: .specify/specs/[feature-name]/spec.md
-- Technical Plan: .specify/specs/[feature-name]/plan.md
-- REA Evidence: [Logged in Plan.md Section 2]
-
-Quality Gates & Execution Steps:
-1. Implement the required modules/changes in src/ as defined in tasks.md.
-2. Run clean-code-guard on all modified files.
-3. Write test script scratch/test_milestone[X]_[name].js and audit with test-guard.
-4. Execute: node scratch/test_milestone[X]_[name].js (must pass).
-5. Execute: npm run build (must succeed with 0 errors).
-6. Run docs-guard on Plan.md and mark completed subtasks as [x].
-7. Update Plan.md Section 4 (Session Handoff Tracker).
-8. Commit and push:
-   git add -A
-   git commit -m "feat(milestone-[X]): [Descriptive commit message]"
-   git push origin [branch]
-```
-````
+#### Phase 3: Self-Review, Sign-Off & Git Push
+1. **Diff & Spec Audit:** Audit `git diff` and modified files against `spec.md`, `plan.md`, `tasks.md`, and REA formulas.
+2. **Quality Verification:** Confirm 100% test pass rate and clean `npm run build` across renderer and Electron targets.
+3. **Docs Sync & Push:** Run final `docs-guard`, mark completed items `[x]` in `tasks.md` and `Plan.md`, update Section 4 as `APPROVED`, commit, and push to `origin/main`.
 
 ---
 
 ### Session Startup Cheatsheet
 
-| Environment | Model | Session Opener | Ground Truth Files |
+| Workflow | Environment | Session Opener | Ground Truth Files |
 | :--- | :--- | :--- | :--- |
-| **`agy` CLI (Plan)** | Gemini 3.8 Flash | *"Read Plan.md and constitution.md. Let's plan Milestone [X]: [Feature]."* | `Plan.md`, `.specify/memory/constitution.md`, REA targets |
-| **`opencode` (Build)** | DeepSeek V4.1 Flash | *Paste the OpenCode Handoff Brief provided by Gemini.* | `Plan.md`, `.specify/specs/<feature>/tasks.md` |
-| **`agy` CLI (Review)** | Gemini 3.8 Flash | *"DeepSeek finished Milestone [X]. Review what was done."* | `git diff`, `scratch/test_*.js`, `npm run build` |
+| **Plan** | **`agy` CLI** | *"Read Plan.md and constitution.md. Let's plan Milestone [X]: [Feature]."* | `Plan.md`, `.specify/memory/constitution.md`, REA targets |
+| **Implement** | **`agy` CLI** | *"Execute Milestone [X] following .specify/specs/<feature>/tasks.md."* | `Plan.md`, `.specify/specs/<feature>/tasks.md` |
+| **Resume** | **`agy` CLI** | *"Read Plan.md Section 4 and resume from our last checkpoint."* | `Plan.md`, active `tasks.md` |
+| **Review** | **`agy` CLI** | *"Review Milestone [X] (or latest commit) against spec and quality gates."* | `git diff`, `scratch/test_*.js`, `npm run build` |
 
 ---
 
@@ -1128,11 +1083,10 @@ Quality Gates & Execution Steps:
 
 ---
 
-## 4. Session Handoff & Resume Tracker
-> **Multi-Agent Protocol:** Update these fields before concluding your response so the user can transition seamlessly between Gemini (`agy`) and OpenCode (`opencode`).
+## 4. Session Resume Tracker
+> **Single-Agent Protocol:** Update these fields before concluding each milestone or session so work resumes cleanly in Gemini (`agy` CLI).
 
-- **Last Completed Sub-Task:** `Milestone 47 Complete & Approved: ZOOM_STEP 1.10 + setZoom, normalized Ctrl+Wheel (~7% / Shift ~2% micro-zoom), ZoomHUD slider/preset/% popover (#wb-zoom-popover), ExportEngine PDF Page-1 thumbnail framing + min visible stroke width, and boardStore beforeunload thumbnail preservation + CURRENT_THUMBNAIL_VERSION (2) backfill for missing/stale boards. 25/25 M47 checks, 7/7 M45 suites, 27/27 M42 assertions pass, npm run build clean.`
-- **Current Active Sub-Task:** `Milestone 47 Complete & Approved. Ready for Milestone 48 (React & Bundle Optimization Pass).`
+- **Last Completed Sub-Task:** `Constitution v2.0.0 & Single-Agent Protocol Migration (plus Milestone 47 Approved): Retired DeepSeek/OpenCode dual-agent split; consolidated all roles and quality gates (docs-guard, clean-code-guard, react-ui-guard, test-guard, vercel-react-best-practices, vercel-optimize) under Gemini (agy CLI); copied react-ui-guard to ~\.agents\skills\.`
+- **Current Active Sub-Task:** `Ready for Milestone 48 (React & Bundle Optimization Pass).`
 - **Active Spec Kit Path:** `.specify/specs/047-precision-zoom-and-live-thumbnails/tasks.md`
-- **Next Recommended Action for Gemini (agy):** *Plan Milestone 48 (Post-Feature React & Bundle Optimization Pass) using `vercel-react-best-practices` and `vercel-optimize`.*
-- **Next Recommended Action for OpenCode:** `Await Milestone 48 planning.`
+- **Next Recommended Action:** *Plan and execute Milestone 48 (Post-Feature React & Bundle Optimization Pass) using `vercel-react-best-practices`, `vercel-optimize`, and `react-ui-guard`.*
