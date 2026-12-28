@@ -1109,10 +1109,30 @@ This project operates on a **Single-Agent Architecture** governed by **GitHub Sp
 
 ---
 
+### Milestone 49: Responsive Design Across Phones, Tablets & Device Resolutions (Planned — After 48B)
+> **Spec Kit:** `.specify/specs/049-responsive-devices-and-resolutions/`  
+> **Skills Gate:** `docs-guard`, `clean-code-guard`, `react-ui-guard`, `test-guard`, `vercel-react-best-practices`  
+> **Execution Order (Option A):** `48A` → `48B` → `49` → fresh post-milestone optimization audit.
+
+- [ ] **49.1 Viewport Foundations, Safe-Area Tokens & Shared Hook (`index.html`, `src/index.css`, `src/theme/tokens.ts`, `src/hooks/useViewport.ts`):**
+  - Add `viewport-fit=cover` + light/dark `theme-color` meta tags, `100dvh`, `--wb-safe-*` tokens, `.wb-hide-scrollbar`, and non-shifting keyframes (`wbMenuFadeIn`, `wbSheetSlideUp`, `wbPortalPopoverFadeIn`).
+  - Create singleton `useViewport.ts` with pure `classifyViewport` (`phone < 640`, `tablet 640–1023`, `desktop >= 1024`, `isCompactHud < 1080`, `isShortViewport <= 500`, `isCoarsePointer`), `clampPopoverBox`, and granular `useViewportSelector` hooks.
+- [ ] **49.2 Collision-Free Whiteboard Shell (`TopBar.tsx`, `InkToolbar.tsx`, `PenPopover.tsx`, `EraserPopover.tsx`, `ZoomHUD.tsx`, `CreateFlyout.tsx`, `Toast.tsx`):**
+  - Phone `TopBar` `More (...)` overflow menu (`#wb-mobile-header-menu`), safe-area padding, clamped popovers, non-clipping `-8px` active tool lift in `InkToolbar`, popover `maxHeight` scroll on landscape phones, elevated `ZoomHUD` when `width < 1080` (top-right on landscape phones), `wbSheetSlideUp` bottom sheet for `CreateFlyout`, and clamped `Toast`.
+- [ ] **49.3 Responsive Gallery & PDF Page Picker Modal (`BoardGalleryHeader.tsx`, `BoardGallery.tsx`, `BoardCard.tsx`, `NewBoardCard.tsx`, `PdfPagePickerModal.tsx`):**
+  - Two-row stacked gallery header on phones, responsive grid `minmax(min(260px, 100%), 1fr)`, touch-safe card menu (`!isCoarsePointer` guard on `onMouseLeave`), and phone bottom sheet with wrapping toolbar/footer in `PdfPagePickerModal` (keeping lazy `loadPdfJs()` intact).
+- [ ] **49.4 Canvas Sizing, `fitToScreen` Insets, Selection & Ruler (`CanvasViewport.tsx`, `GridBackground.tsx`, `canvasStore.ts`, `SelectionOverlay.tsx`, `RulerEngine.ts`):**
+  - Switch `CanvasViewport` and `GridBackground` to `ResizeObserver` + `visualViewport`; add optional backwards-compatible `safeInsets` to `fitToScreen`.
+  - Counter-scale `SelectionOverlay` handles and `#wb-selection-context-menu` via ref-driven `--wb-inv-scale` (zero pan/zoom re-renders) + viewport clamping; dynamically size initial ruler length on `< 1024px` (`Math.min(960, Math.max(280, Math.round(windowWidth - 48)))`).
+- [ ] **49.5 Quality Gates, Verification, Docs Sync & Push:**
+  - Run `clean-code-guard` + `react-ui-guard`, author `scratch/test_milestone49_responsive.js` (`test-guard`), verify Milestone 38–49 suites + `npm run build`, complete manual device matrix, update `Plan.md`, commit, and push. Queue fresh post-milestone optimization audit after 48A, 48B, and 49 land.
+
+---
+
 ## 4. Session Resume Tracker
 > **Single-Agent Protocol:** Update these fields before concluding each milestone or session so work resumes cleanly in Gemini (`agy` CLI).
 
-- **Last Completed Sub-Task:** `Milestone 48A & 48B Planned & Documented (after Constitution v2.0.0 & Milestone 47 Approved): Verified runtime bottlenecks (CanvasViewport setHoverPoint re-renders, base64 JSON deep-clones, coarse store subscriptions, unmemoized CanvasEntities/RenderStroke) and bundle baseline (1,001.5 kB main chunk, static pdfjs-dist imports, unbounded pdfPreviewCache, missing vercel.json immutable headers).`
-- **Current Active Sub-Task:** `Ready to Execute Milestone 48A (then Milestone 48B).`
+- **Last Completed Sub-Task:** `Milestone 49 Planned & Documented (Option A confirmed: 48A → 48B → 49 → fresh optimization audit). Authored Spec Kit artifacts under .specify/specs/049-responsive-devices-and-resolutions/ covering responsive gaps, singleton useViewportSelector, non-overlapping tablet HUD (width < 1080), phone TopBar overflow menu, --wb-inv-scale SelectionOverlay, dynamic ruler sizing, safe-area/dvh tokens, and ResizeObserver canvas sync.`
+- **Current Active Sub-Task:** `Ready to Execute Milestone 48A (then 48B, then 49, then post-milestone optimization audit).`
 - **Active Spec Kit Path:** `.specify/specs/048a-runtime-rerender-optimization/tasks.md`
 - **Next Recommended Action:** *Read `Plan.md` and `.specify/memory/constitution.md`, then execute Milestone 48A following `.specify/specs/048a-runtime-rerender-optimization/tasks.md`.*
