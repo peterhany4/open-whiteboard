@@ -11,7 +11,7 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import type { NoteGridEntity, NoteGridItem } from '../../canvas/sceneGraph';
 import { sceneStore } from '../../store/sceneStore';
-import { selectionStore, useSelectionStore } from '../../store/selectionStore';
+import { selectionStore, useIsEntitySelected } from '../../store/selectionStore';
 import { NOTE_PASTEL_COLORS } from './StickyNoteWidget';
 import { AddIcon, DismissIcon } from '../../assets/icons';
 
@@ -20,8 +20,7 @@ interface NoteGridWidgetProps {
 }
 
 export const NoteGridWidget: React.FC<NoteGridWidgetProps> = ({ noteGrid }) => {
-  const { isSelected } = useSelectionStore();
-  const selected = isSelected(noteGrid.id);
+  const selected = useIsEntitySelected(noteGrid.id);
 
   const [title, setTitle] = useState(noteGrid.title || 'Note Grid');
   const [isEditingTitle, setIsEditingTitle] = useState(false);

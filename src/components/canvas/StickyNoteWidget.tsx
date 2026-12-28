@@ -11,8 +11,8 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import type { NoteEntity } from '../../canvas/sceneGraph';
 import { sceneStore } from '../../store/sceneStore';
-import { selectionStore, useSelectionStore } from '../../store/selectionStore';
-import { useInkingStore } from '../../store/inkingStore';
+import { selectionStore, useIsEntitySelected, useIsEntityEditing } from '../../store/selectionStore';
+import { useInkingSelector } from '../../store/inkingStore';
 
 export const NOTE_PASTEL_COLORS: { name: string; color: string; textColor: string }[] = [
   { name: 'Yellow', color: '#FFF1A8', textColor: '#1F1F1F' },
@@ -30,10 +30,9 @@ interface StickyNoteWidgetProps {
 }
 
 export const StickyNoteWidget: React.FC<StickyNoteWidgetProps> = ({ note }) => {
-  const { isSelected, editingEntityId, setEditingEntityId } = useSelectionStore();
-  const selected = isSelected(note.id);
-  const { selectedTool } = useInkingStore();
-  const isSelectTool = selectedTool === 'Select';
+  const selected = useIsEntitySelected(note.id);
+  const isStoreEditing = useIsEntityEditing(note.id);
+  const isSelectTool = useInkingSelector((s) => s.selectedTool === 'Select');
 
   const [isEditing, setIsEditing] = useState(false);
   const [text, setText] = useState(note.text);
@@ -45,7 +44,6 @@ export const StickyNoteWidget: React.FC<StickyNoteWidgetProps> = ({ note }) => {
   }, [note.text]);
 
   // Synchronize editing state from selectionStore
-  const isStoreEditing = editingEntityId === note.id;
   useEffect(() => {
     if (isStoreEditing) {
       setIsEditing(true);
@@ -72,12 +70,12 @@ export const StickyNoteWidget: React.FC<StickyNoteWidgetProps> = ({ note }) => {
 
   const handleBlur = useCallback(() => {
     setIsEditing(false);
-    setEditingEntityId(null);
+    selectionStore.setEditingEntityId(null);
     // Commit final text to history for Undo/Redo
     if (text !== note.text) {
       sceneStore.updateEntity(note.id, { text }, true);
     }
-  }, [note.id, note.text, text, setEditingEntityId]);
+  }, [note.id, note.text, text]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -94,7 +92,7 @@ export const StickyNoteWidget: React.FC<StickyNoteWidgetProps> = ({ note }) => {
       if (!isSelectTool) return;
       e.stopPropagation();
       selectionStore.select(note.id);
-      setEditingEntityId(note.id);
+      selectionStore.setEditingEntityId(note.id);
       setIsEditing(true);
       setTimeout(() => {
         if (textareaRef.current) {
@@ -104,7 +102,7 @@ export const StickyNoteWidget: React.FC<StickyNoteWidgetProps> = ({ note }) => {
         }
       }, 20);
     },
-    [note.id, isSelectTool, setEditingEntityId]
+    [note.id, isSelectTool]
   );
 
   const handleClick = useCallback(
@@ -118,7 +116,7 @@ export const StickyNoteWidget: React.FC<StickyNoteWidgetProps> = ({ note }) => {
         selectionStore.select(note.id, isAdditive);
         // If already selected and clicked again, activate inline editing
         if (selected && !isAdditive && !isEditing) {
-          setEditingEntityId(note.id);
+          selectionStore.setEditingEntityId(note.id);
           setIsEditing(true);
           setTimeout(() => {
             if (textareaRef.current) {
@@ -130,7 +128,7 @@ export const StickyNoteWidget: React.FC<StickyNoteWidgetProps> = ({ note }) => {
         }
       }
     },
-    [note.id, selected, isSelectTool, isEditing, setEditingEntityId]
+    [note.id, selected, isSelectTool, isEditing]
   );
 
   const handleAddReaction = useCallback(

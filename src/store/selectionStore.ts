@@ -198,6 +198,18 @@ class SelectionStore {
 
 export const selectionStore = new SelectionStore();
 
+export function useIsEntitySelected(id: string): boolean {
+  return useSyncExternalStore(selectionStore.subscribe, () =>
+    selectionStore.isSelected(id)
+  );
+}
+
+export function useIsEntityEditing(id: string): boolean {
+  return useSyncExternalStore(selectionStore.subscribe, () =>
+    selectionStore.isEditingEntity(id)
+  );
+}
+
 export function useSelectionStore() {
   useSyncExternalStore(selectionStore.subscribe, selectionStore.getSnapshot);
   return {

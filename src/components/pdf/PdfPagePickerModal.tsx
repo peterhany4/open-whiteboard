@@ -16,7 +16,7 @@ import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { sceneStore } from '../../store/sceneStore';
 import { selectionStore } from '../../store/selectionStore';
 import { historyManager } from '../../canvas/history';
-import { useCanvasStore } from '../../store/canvasStore';
+import { canvasStore } from '../../store/canvasStore';
 import { screenToWorld } from '../../canvas/camera';
 import type { ImageEntity } from '../../canvas/sceneGraph';
 import {
@@ -46,7 +46,6 @@ interface PagePreview {
 }
 
 export const PdfPagePickerModal: React.FC<PdfPickerModalProps> = ({ file, onClose }) => {
-  const { camera } = useCanvasStore();
   const [loading, setLoading] = useState(true);
   const [loadingProgress, setLoadingProgress] = useState('');
   const [pages, setPages] = useState<PagePreview[]>([]);
@@ -201,7 +200,7 @@ export const PdfPagePickerModal: React.FC<PdfPickerModalProps> = ({ file, onClos
         x: typeof window !== 'undefined' ? window.innerWidth / 2 : 960,
         y: typeof window !== 'undefined' ? window.innerHeight / 2 : 540,
       };
-      const worldCenter = screenToWorld(screenCenter, camera);
+      const worldCenter = screenToWorld(screenCenter, canvasStore.getState().camera);
 
       const insertedEntities: ImageEntity[] = [];
       const newIds: string[] = [];

@@ -6,7 +6,7 @@ import { CreateFlyout } from './components/create';
 import { InkToolbar } from './components/toolbar';
 import { ZoomHUD } from './components/hud';
 import { BoardGallery } from './components/home';
-import { useBoardStore, boardStore } from './store/boardStore';
+import { useBoardSelector, boardStore } from './store/boardStore';
 import { shortcutEngine } from './tools/ShortcutEngine';
 
 import { Toast } from './components/common/Toast';
@@ -58,7 +58,7 @@ function WhiteboardCanvas() {
 }
 
 function MainShell() {
-  const { currentView } = useBoardStore();
+  const currentView = useBoardSelector((s) => s.currentView);
 
   useEffect(() => {
     boardStore.initialize();

@@ -19,10 +19,11 @@ import type {
   PDFDocumentEntity,
 } from '../../canvas/sceneGraph';
 import { computeEntityBounds } from '../../canvas/sceneGraph';
+import { cloneEntitySnapshot } from '../../canvas/entitySnapshot';
 import { sceneStore } from '../../store/sceneStore';
-import { selectionStore, useSelectionStore } from '../../store/selectionStore';
+import { selectionStore, useIsEntitySelected } from '../../store/selectionStore';
 import { historyManager } from '../../canvas/history';
-import { useInkingStore } from '../../store/inkingStore';
+import { useInkingSelector } from '../../store/inkingStore';
 import { canvasStore } from '../../store/canvasStore';
 import { screenToWorld } from '../../canvas/camera';
 import { findTopEntityAtPoint } from '../../tools/SelectTool';
@@ -508,10 +509,8 @@ interface PDFDocumentWidgetProps {
 }
 
 export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ document: docEntity }) => {
-  const { isSelected: checkIsSelected } = useSelectionStore();
-  const isSelected = checkIsSelected(docEntity.id);
-  const { selectedTool } = useInkingStore();
-  const isSelectTool = selectedTool === 'Select';
+  const isSelected = useIsEntitySelected(docEntity.id);
+  const isSelectTool = useInkingSelector((s) => s.selectedTool === 'Select');
 
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [totalPages, setTotalPages] = useState(docEntity.totalPages || 1);
@@ -724,7 +723,7 @@ export const PDFDocumentWidget: React.FC<PDFDocumentWidgetProps> = memo(({ docum
         cy >= docEntity.y &&
         cy <= docEntity.y + docEntity.height
       ) {
-        anchored.push(JSON.parse(JSON.stringify(item)));
+        anchored.push(cloneEntitySnapshot(item));
       }
     }
 

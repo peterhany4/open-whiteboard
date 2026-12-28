@@ -13,15 +13,14 @@
 import React, { memo } from 'react';
 import type { ImageEntity } from '../../canvas/sceneGraph';
 import { selectionStore } from '../../store/selectionStore';
-import { useInkingStore } from '../../store/inkingStore';
+import { useInkingSelector } from '../../store/inkingStore';
 
 interface ImageWidgetProps {
   image: ImageEntity;
 }
 
 export const ImageWidget: React.FC<ImageWidgetProps> = memo(({ image }) => {
-  const { selectedTool } = useInkingStore();
-  const isSelectTool = selectedTool === 'Select';
+  const isSelectTool = useInkingSelector((s) => s.selectedTool === 'Select');
 
   const isLocked = Boolean(image.isLockedToBackground || image.isLocked);
 

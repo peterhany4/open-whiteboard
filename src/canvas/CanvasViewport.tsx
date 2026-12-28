@@ -32,6 +32,17 @@ import { dataUrlToUint8Array } from '../canvas/pdfBytes';
 import { toastStore } from '../store/toastStore';
 import { parseClipboardPayload, pasteEntities, getClipboardEntities, pasteImageBlob, pastePlainText, clearInMemoryClipboardBuffer } from '../tools/clipboard';
 
+function resolveBaseCursor(
+  isPanning: boolean,
+  isSpacePressed: boolean,
+  selectedTool: InkingTool
+): string {
+  if (isPanning) return 'grabbing';
+  if (isSpacePressed || selectedTool === 'Hand') return 'grab';
+  if (selectedTool === 'FreeformLasso') return 'crosshair';
+  return 'default';
+}
+
 interface CanvasViewportProps {
   children?: React.ReactNode;
 }
@@ -49,9 +60,55 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
   const [liveMarquee, setLiveMarquee] = useState<LiveMarqueeState | null>(null);
   const [pdfPickerFile, setPdfPickerFile] = useState<File | null>(null);
 
-  // Real-time hover cursor tracking (Milestone 12.2)
-  const [hoverPoint, setHoverPoint] = useState<{ x: number; y: number } | null>(null);
-  const [isHoveringCanvas, setIsHoveringCanvas] = useState(false);
+  // Real-time hover cursor tracking via DOM refs & rAF (zero React re-renders on pointermove)
+  const hoverCursorGroupRef = useRef<SVGGElement>(null);
+  const isHoveringCanvasRef = useRef(false);
+  const hoverPosRef = useRef<{ x: number; y: number } | null>(null);
+  const hoverRafRef = useRef<number | null>(null);
+  const isInkingToolRef = useRef(false);
+
+  const syncHoverCursorDom = useCallback(() => {
+    const group = hoverCursorGroupRef.current;
+    const viewport = viewportRef.current;
+    const show = isInkingToolRef.current && isHoveringCanvasRef.current && hoverPosRef.current !== null;
+
+    if (group) {
+      if (show && hoverPosRef.current) {
+        group.setAttribute(
+          'transform',
+          `translate(${hoverPosRef.current.x}, ${hoverPosRef.current.y})`
+        );
+        group.style.display = '';
+      } else {
+        group.style.display = 'none';
+      }
+    }
+
+    if (viewport) {
+      const canvasState = canvasStore.getState();
+      const selectedTool = inkingStore.getState().selectedTool;
+      viewport.style.cursor =
+        show && !canvasState.isPanning && !canvasState.isSpacePressed
+          ? 'none'
+          : resolveBaseCursor(canvasState.isPanning, canvasState.isSpacePressed, selectedTool);
+    }
+  }, []);
+
+  const scheduleHoverCursorUpdate = useCallback(() => {
+    if (hoverRafRef.current !== null) return;
+    hoverRafRef.current = requestAnimationFrame(() => {
+      hoverRafRef.current = null;
+      syncHoverCursorDom();
+    });
+  }, [syncHoverCursorDom]);
+
+  useEffect(() => {
+    return () => {
+      if (hoverRafRef.current !== null) {
+        cancelAnimationFrame(hoverRafRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     // Direct requestAnimationFrame inking loop (Module 154175 class k)
@@ -701,11 +758,13 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
     if (e.button === 0) {
       const rect = viewportRef.current?.getBoundingClientRect();
 
-      if (rect) {
-        setHoverPoint({
+      if (rect && isInkingToolRef.current) {
+        hoverPosRef.current = {
           x: e.clientX - rect.left,
           y: e.clientY - rect.top,
-        });
+        };
+        isHoveringCanvasRef.current = true;
+        scheduleHoverCursorUpdate();
       }
 
       // In Select mode: hit-test or initiate rectangular marquee drag
@@ -843,8 +902,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
 
     const activeTool = inkingStore.getState().selectedTool;
 
-    // Track hover position for real-time dynamic inking cursors (Milestone 12.2)
-    if (rect) {
+    // Track hover position for real-time dynamic inking cursors (skip non-inking tools)
+    if (rect && isInkingToolRef.current) {
       const target = e.target as HTMLElement;
       const isOverFloatingUI = Boolean(
         target.closest &&
@@ -854,13 +913,17 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
       );
 
       if (isOverFloatingUI) {
-        setIsHoveringCanvas(false);
+        if (isHoveringCanvasRef.current) {
+          isHoveringCanvasRef.current = false;
+          scheduleHoverCursorUpdate();
+        }
       } else {
-        setHoverPoint({
+        hoverPosRef.current = {
           x: e.clientX - rect.left,
           y: e.clientY - rect.top,
-        });
-        setIsHoveringCanvas(true);
+        };
+        isHoveringCanvasRef.current = true;
+        scheduleHoverCursorUpdate();
       }
     }
 
@@ -1062,8 +1125,11 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
 
   const handlePointerLeave = () => {
     isPenActiveRef.current = false;
-    setIsHoveringCanvas(false);
-    setHoverPoint(null);
+    if (isHoveringCanvasRef.current || hoverPosRef.current !== null) {
+      isHoveringCanvasRef.current = false;
+      hoverPosRef.current = null;
+      syncHoverCursorDom();
+    }
     if (!isMiddleClickErasingRef.current) {
       eraserTool.onPointerLeave();
     }
@@ -1129,18 +1195,14 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
     activeTool === 'Highlighter' ||
     activeTool === 'Laser' ||
     activeTool === 'Eraser';
+  isInkingToolRef.current = isInkingTool;
 
-  const cursorStyle = isPanning
-    ? 'grabbing'
-    : isSpacePressed || activeTool === 'Hand'
-    ? 'grab'
-    : activeTool === 'Select'
-    ? 'default'
-    : activeTool === 'FreeformLasso'
-    ? 'crosshair'
-    : isInkingTool && isHoveringCanvas
-    ? 'none'
-    : 'default';
+  // Re-sync imperative cursor visibility whenever tool or pan state changes.
+  useEffect(() => {
+    syncHoverCursorDom();
+  }, [activeTool, isInkingTool, isPanning, isSpacePressed, eraserCursor?.isDown, syncHoverCursorDom]);
+
+  const cursorStyle = resolveBaseCursor(isPanning, isSpacePressed, activeTool);
 
   // Live inking cursor dimensions & colors (Milestone 12.2)
   const activeSlot = isPenActive ? (activeTool as PenSlot) : 'Pen1';
@@ -1554,8 +1616,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
         </div>
       </div>
 
-      {/* 5. Real-Time Dynamic Inking Cursor Overlay (Milestone 12.2) */}
-      {isInkingTool && isHoveringCanvas && hoverPoint && !isPanning && !eraserCursor?.isDown && (
+      {/* 5. Real-Time Dynamic Inking Cursor Overlay (ref-driven, zero re-renders) */}
+      {isInkingTool && activeTool !== 'Eraser' && !isPanning && !eraserCursor?.isDown && (
         <svg
           id="wb-inking-cursor-overlay"
           style={{
@@ -1579,127 +1641,130 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
             </filter>
           </defs>
 
-          {/* A. Live Pen Cursor (Pen 1 to Pen 5) */}
-          {isPenActive && (
-            <g id="livePenCursor">
-              {/* Outer Subtle High-Contrast Ring */}
-              <circle
-                cx={hoverPoint.x}
-                cy={hoverPoint.y}
-                r={penScreenRadius + 0.6}
-                fill="none"
-                stroke={isDark ? 'rgba(255, 255, 255, 0.45)' : 'rgba(0, 0, 0, 0.35)'}
-                strokeWidth={0.6}
-              />
-              {/* Concentric Inking Stroke Width Ring */}
-              <circle
-                cx={hoverPoint.x}
-                cy={hoverPoint.y}
-                r={penScreenRadius}
-                fill="none"
-                stroke={penDisplayColor}
-                strokeWidth={1.2}
-              />
-              {/* Precision Center Dot */}
-              <circle
-                cx={hoverPoint.x}
-                cy={hoverPoint.y}
-                r={1.2}
-                fill={penDisplayColor}
-              />
-              <circle
-                cx={hoverPoint.x}
-                cy={hoverPoint.y}
-                r={1.7}
-                fill="none"
-                stroke={isDark ? 'rgba(0, 0, 0, 0.6)' : 'rgba(255, 255, 255, 0.8)'}
-                strokeWidth={0.5}
-              />
-            </g>
-          )}
-
-          {/* B. Live Highlighter Chisel Nib Cursor */}
-          {activeTool === 'Highlighter' && (
-            <g
-              id="liveHighlighterCursor"
-              transform={`translate(${hoverPoint.x}, ${hoverPoint.y}) rotate(-45)`}
-            >
-              {/* Semi-transparent angled rectangular chisel nib preview */}
-              <rect
-                x={-hlWidth / 2}
-                y={-hlHeight / 2}
-                width={hlWidth}
-                height={hlHeight}
-                rx={1}
-                fill={inking.highlighter.color}
-                opacity={0.55}
-                stroke={inking.highlighter.color}
-                strokeWidth={1.2}
-              />
-              {/* Subtle High-Contrast Border */}
-              <rect
-                x={-hlWidth / 2 - 0.5}
-                y={-hlHeight / 2 - 0.5}
-                width={hlWidth + 1}
-                height={hlHeight + 1}
-                rx={1.5}
-                fill="none"
-                stroke={isDark ? 'rgba(255, 255, 255, 0.35)' : 'rgba(0, 0, 0, 0.25)'}
-                strokeWidth={0.6}
-              />
-              {/* Precision Center Guide Dot */}
-              <circle
-                cx={0}
-                cy={0}
-                r={1.2}
-                fill={isDark ? '#FFFFFF' : '#1F1F1F'}
-                opacity={0.8}
-              />
-            </g>
-          )}
-
-          {/* C. Live Laser Hover Cursor (Pulsating Focal Bead) */}
-          {activeTool === 'Laser' && (
-            <g id="liveLaserCursor">
-              {/* Pulsating Neon Blurred Halo */}
-              <circle
-                cx={hoverPoint.x}
-                cy={hoverPoint.y}
-                r={12}
-                fill={inking.laser.color}
-                opacity={0.65}
-                filter="url(#laserHoverGlow)"
-              >
-                <animate
-                  attributeName="r"
-                  values="10;14;10"
-                  dur="1.5s"
-                  repeatCount="indefinite"
+          <g
+            ref={hoverCursorGroupRef}
+            transform="translate(0, 0)"
+            style={{ display: 'none' }}
+          >
+            {/* A. Live Pen Cursor (Pen 1 to Pen 5) */}
+            {isPenActive && (
+              <g id="livePenCursor">
+                {/* Outer Subtle High-Contrast Ring */}
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={penScreenRadius + 0.6}
+                  fill="none"
+                  stroke={isDark ? 'rgba(255, 255, 255, 0.45)' : 'rgba(0, 0, 0, 0.35)'}
+                  strokeWidth={0.6}
                 />
-                <animate
-                  attributeName="opacity"
-                  values="0.55;0.75;0.55"
-                  dur="1.5s"
-                  repeatCount="indefinite"
+                {/* Concentric Inking Stroke Width Ring */}
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={penScreenRadius}
+                  fill="none"
+                  stroke={penDisplayColor}
+                  strokeWidth={1.2}
                 />
-              </circle>
-              {/* Inner Bright Neon Core */}
-              <circle
-                cx={hoverPoint.x}
-                cy={hoverPoint.y}
-                r={5}
-                fill={inking.laser.color}
-                opacity={0.9}
-              />
-              {/* Pure White Concentric Focal Center */}
-              <circle
-                cx={hoverPoint.x}
-                cy={hoverPoint.y}
-                r={2}
-                fill="#FFFFFF"
-              />
-            </g>
-          )}
+                {/* Precision Center Dot */}
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={1.2}
+                  fill={penDisplayColor}
+                />
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={1.7}
+                  fill="none"
+                  stroke={isDark ? 'rgba(0, 0, 0, 0.6)' : 'rgba(255, 255, 255, 0.8)'}
+                  strokeWidth={0.5}
+                />
+              </g>
+            )}
+
+            {/* B. Live Highlighter Chisel Nib Cursor */}
+            {activeTool === 'Highlighter' && (
+              <g id="liveHighlighterCursor" transform="rotate(-45)">
+                {/* Semi-transparent angled rectangular chisel nib preview */}
+                <rect
+                  x={-hlWidth / 2}
+                  y={-hlHeight / 2}
+                  width={hlWidth}
+                  height={hlHeight}
+                  rx={1}
+                  fill={inking.highlighter.color}
+                  opacity={0.55}
+                  stroke={inking.highlighter.color}
+                  strokeWidth={1.2}
+                />
+                {/* Subtle High-Contrast Border */}
+                <rect
+                  x={-hlWidth / 2 - 0.5}
+                  y={-hlHeight / 2 - 0.5}
+                  width={hlWidth + 1}
+                  height={hlHeight + 1}
+                  rx={1.5}
+                  fill="none"
+                  stroke={isDark ? 'rgba(255, 255, 255, 0.35)' : 'rgba(0, 0, 0, 0.25)'}
+                  strokeWidth={0.6}
+                />
+                {/* Precision Center Guide Dot */}
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={1.2}
+                  fill={isDark ? '#FFFFFF' : '#1F1F1F'}
+                  opacity={0.8}
+                />
+              </g>
+            )}
+
+            {/* C. Live Laser Hover Cursor (Pulsating Focal Bead) */}
+            {activeTool === 'Laser' && (
+              <g id="liveLaserCursor">
+                {/* Pulsating Neon Blurred Halo */}
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={12}
+                  fill={inking.laser.color}
+                  opacity={0.65}
+                  filter="url(#laserHoverGlow)"
+                >
+                  <animate
+                    attributeName="r"
+                    values="10;14;10"
+                    dur="1.5s"
+                    repeatCount="indefinite"
+                  />
+                  <animate
+                    attributeName="opacity"
+                    values="0.55;0.75;0.55"
+                    dur="1.5s"
+                    repeatCount="indefinite"
+                  />
+                </circle>
+                {/* Inner Bright Neon Core */}
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={5}
+                  fill={inking.laser.color}
+                  opacity={0.9}
+                />
+                {/* Pure White Concentric Focal Center */}
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={2}
+                  fill="#FFFFFF"
+                />
+              </g>
+            )}
+          </g>
         </svg>
       )}
 

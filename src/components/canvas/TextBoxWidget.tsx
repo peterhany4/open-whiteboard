@@ -11,8 +11,8 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import type { TextEntity } from '../../canvas/sceneGraph';
 import { sceneStore } from '../../store/sceneStore';
-import { selectionStore, useSelectionStore } from '../../store/selectionStore';
-import { useInkingStore } from '../../store/inkingStore';
+import { selectionStore, useIsEntitySelected, useIsEntityEditing } from '../../store/selectionStore';
+import { useInkingSelector } from '../../store/inkingStore';
 import { useTheme } from '../../theme/ThemeProvider';
 
 interface TextBoxWidgetProps {
@@ -20,10 +20,9 @@ interface TextBoxWidgetProps {
 }
 
 export const TextBoxWidget: React.FC<TextBoxWidgetProps> = ({ textEntity }) => {
-  const { isSelected, editingEntityId, setEditingEntityId } = useSelectionStore();
-  const selected = isSelected(textEntity.id);
-  const { selectedTool } = useInkingStore();
-  const isSelectTool = selectedTool === 'Select';
+  const selected = useIsEntitySelected(textEntity.id);
+  const isStoreEditing = useIsEntityEditing(textEntity.id);
+  const isSelectTool = useInkingSelector((s) => s.selectedTool === 'Select');
   const { isDark } = useTheme();
 
   const [isEditing, setIsEditing] = useState(false);
@@ -35,7 +34,6 @@ export const TextBoxWidget: React.FC<TextBoxWidgetProps> = ({ textEntity }) => {
   }, [textEntity.text]);
 
   // Synchronize editing state from selectionStore
-  const isStoreEditing = editingEntityId === textEntity.id;
   useEffect(() => {
     if (isStoreEditing) {
       setIsEditing(true);
@@ -86,7 +84,7 @@ export const TextBoxWidget: React.FC<TextBoxWidgetProps> = ({ textEntity }) => {
 
   const handleBlur = useCallback(() => {
     setIsEditing(false);
-    setEditingEntityId(null);
+    selectionStore.setEditingEntityId(null);
     let finalH = textEntity.height;
     if (textareaRef.current) {
       finalH = Math.max(32, textareaRef.current.scrollHeight);
@@ -94,7 +92,7 @@ export const TextBoxWidget: React.FC<TextBoxWidgetProps> = ({ textEntity }) => {
     if (text !== textEntity.text || finalH !== textEntity.height) {
       sceneStore.updateEntity(textEntity.id, { text, height: finalH }, true);
     }
-  }, [textEntity.id, textEntity.text, textEntity.height, text, setEditingEntityId]);
+  }, [textEntity.id, textEntity.text, textEntity.height, text]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -111,7 +109,7 @@ export const TextBoxWidget: React.FC<TextBoxWidgetProps> = ({ textEntity }) => {
       if (!isSelectTool) return;
       e.stopPropagation();
       selectionStore.select(textEntity.id);
-      setEditingEntityId(textEntity.id);
+      selectionStore.setEditingEntityId(textEntity.id);
       setIsEditing(true);
       setTimeout(() => {
         if (textareaRef.current) {
@@ -121,7 +119,7 @@ export const TextBoxWidget: React.FC<TextBoxWidgetProps> = ({ textEntity }) => {
         }
       }, 20);
     },
-    [textEntity.id, isSelectTool, setEditingEntityId]
+    [textEntity.id, isSelectTool]
   );
 
   const handleClick = useCallback(
@@ -135,7 +133,7 @@ export const TextBoxWidget: React.FC<TextBoxWidgetProps> = ({ textEntity }) => {
         selectionStore.select(textEntity.id, isAdditive);
         // If already selected and clicked again, activate inline editing
         if (selected && !isAdditive && !isEditing) {
-          setEditingEntityId(textEntity.id);
+          selectionStore.setEditingEntityId(textEntity.id);
           setIsEditing(true);
           setTimeout(() => {
             if (textareaRef.current) {
@@ -147,7 +145,7 @@ export const TextBoxWidget: React.FC<TextBoxWidgetProps> = ({ textEntity }) => {
         }
       }
     },
-    [textEntity.id, selected, isSelectTool, isEditing, setEditingEntityId]
+    [textEntity.id, selected, isSelectTool, isEditing]
   );
 
   return (

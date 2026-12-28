@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import { useCanvasStore, canvasStore } from '../../store/canvasStore';
+import { useCanvasSelector, canvasStore } from '../../store/canvasStore';
 import type { CreateCategory } from '../../store/canvasStore';
 import {
   AddIcon,
@@ -17,7 +17,8 @@ import {
 } from '../../assets/icons';
 
 export const CreateFlyout: React.FC = () => {
-  const { isCreatePanelOpen, activeCreateCategory } = useCanvasStore();
+  const isCreatePanelOpen = useCanvasSelector((s) => s.isCreatePanelOpen);
+  const activeCreateCategory = useCanvasSelector((s) => s.activeCreateCategory);
   const flyoutRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);

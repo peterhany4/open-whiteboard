@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { useBoardStore, boardStore } from '../../store/boardStore';
+import { useBoardSelector, boardStore } from '../../store/boardStore';
 import { useTheme } from '../../theme';
 import { BoardGalleryHeader } from './BoardGalleryHeader';
 import { NewBoardCard } from './NewBoardCard';
@@ -7,7 +7,8 @@ import { BoardCard } from './BoardCard';
 import { SearchIcon } from '../../assets/icons';
 
 export const BoardGallery: React.FC = () => {
-  const { searchQuery, isLoading } = useBoardStore();
+  const searchQuery = useBoardSelector((s) => s.searchQuery);
+  const isLoading = useBoardSelector((s) => s.isLoading);
   const { mode } = useTheme();
 
   useEffect(() => {

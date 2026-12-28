@@ -11,8 +11,8 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import type { ShapeEntity } from '../../canvas/sceneGraph';
 import { sceneStore } from '../../store/sceneStore';
-import { selectionStore, useSelectionStore } from '../../store/selectionStore';
-import { useInkingStore } from '../../store/inkingStore';
+import { selectionStore, useIsEntitySelected, useIsEntityEditing } from '../../store/selectionStore';
+import { useInkingSelector } from '../../store/inkingStore';
 import { useTheme } from '../../theme/ThemeProvider';
 
 interface ShapeWidgetProps {
@@ -20,12 +20,10 @@ interface ShapeWidgetProps {
 }
 
 export const ShapeWidget: React.FC<ShapeWidgetProps> = ({ shape }) => {
-  const { isSelected, editingEntityId, setEditingEntityId } = useSelectionStore();
-  const selected = isSelected(shape.id);
-  const { selectedTool } = useInkingStore();
+  const selected = useIsEntitySelected(shape.id);
+  const isStoreEditing = useIsEntityEditing(shape.id);
+  const isSelectTool = useInkingSelector((s) => s.selectedTool === 'Select');
   const { isDark } = useTheme();
-
-  const isSelectTool = selectedTool === 'Select';
   const isLineOrArrow = shape.shapeType === 'line' || shape.shapeType === 'arrow';
 
   const [isEditing, setIsEditing] = useState(false);
@@ -38,7 +36,6 @@ export const ShapeWidget: React.FC<ShapeWidgetProps> = ({ shape }) => {
   }, [shape.text]);
 
   // Synchronize editing state from selectionStore
-  const isStoreEditing = editingEntityId === shape.id;
   useEffect(() => {
     if (isStoreEditing && !isLineOrArrow) {
       setIsEditing(true);
@@ -56,14 +53,14 @@ export const ShapeWidget: React.FC<ShapeWidgetProps> = ({ shape }) => {
       if (!isSelectTool || isLineOrArrow) return;
       e.stopPropagation();
       selectionStore.select(shape.id);
-      setEditingEntityId(shape.id);
+      selectionStore.setEditingEntityId(shape.id);
       setIsEditing(true);
       setTimeout(() => {
         textareaRef.current?.focus();
         textareaRef.current?.select();
       }, 30);
     },
-    [shape.id, isSelectTool, isLineOrArrow, setEditingEntityId]
+    [shape.id, isSelectTool, isLineOrArrow]
   );
 
   const handleClick = useCallback(
@@ -77,7 +74,7 @@ export const ShapeWidget: React.FC<ShapeWidgetProps> = ({ shape }) => {
         selectionStore.select(shape.id, isAdditive);
         // If already selected and clicked again, activate inline editing
         if (selected && !isAdditive && !isEditing && !isLineOrArrow) {
-          setEditingEntityId(shape.id);
+          selectionStore.setEditingEntityId(shape.id);
           setIsEditing(true);
           setTimeout(() => {
             textareaRef.current?.focus();
@@ -86,7 +83,7 @@ export const ShapeWidget: React.FC<ShapeWidgetProps> = ({ shape }) => {
         }
       }
     },
-    [shape.id, selected, isSelectTool, isEditing, isLineOrArrow, setEditingEntityId]
+    [shape.id, selected, isSelectTool, isEditing, isLineOrArrow]
   );
 
   const handleTextChange = useCallback(
@@ -100,11 +97,11 @@ export const ShapeWidget: React.FC<ShapeWidgetProps> = ({ shape }) => {
 
   const handleBlur = useCallback(() => {
     setIsEditing(false);
-    setEditingEntityId(null);
+    selectionStore.setEditingEntityId(null);
     if (text !== (shape.text || '')) {
       sceneStore.updateEntity(shape.id, { text }, true);
     }
-  }, [shape.id, shape.text, text, setEditingEntityId]);
+  }, [shape.id, shape.text, text]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {

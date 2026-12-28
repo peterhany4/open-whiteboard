@@ -4,7 +4,7 @@
  * Provides reactive entity storage, viewport culling, and deterministic Undo/Redo integration.
  */
 
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import type { CameraMatrix } from '../canvas/camera';
 import {
   type CanvasEntity,
@@ -369,6 +369,28 @@ export function useVisibleEntities(
   camera: CameraMatrix,
   viewportSize: { width: number; height: number }
 ): CanvasEntity[] {
-  useSyncExternalStore(sceneStore.subscribe, sceneStore.getSnapshot);
-  return sceneStore.getVisibleEntities(camera, viewportSize);
+  const snapshotVersion = useSyncExternalStore(
+    sceneStore.subscribe,
+    sceneStore.getSnapshot
+  );
+
+  return useMemo(
+    () =>
+      sceneStore.getVisibleEntities(
+        {
+          scale: camera.scale,
+          positionX: camera.positionX,
+          positionY: camera.positionY,
+        },
+        viewportSize
+      ),
+    [
+      snapshotVersion,
+      camera.scale,
+      camera.positionX,
+      camera.positionY,
+      viewportSize.width,
+      viewportSize.height,
+    ]
+  );
 }

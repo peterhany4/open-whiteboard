@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useCanvasStore, canvasStore } from '../../store/canvasStore';
+import { useCanvasSelector, canvasStore } from '../../store/canvasStore';
 import { useTheme } from '../../theme';
 import {
   UndoIcon,
@@ -17,9 +17,9 @@ import {
 } from '../../assets/icons';
 import type { GridPatternType } from '../../canvas/grid';
 import { ExportEngine } from '../../tools/ExportEngine';
-import { useBoardStore, boardStore } from '../../store/boardStore';
+import { useBoardSelector, boardStore } from '../../store/boardStore';
 import { sceneStore } from '../../store/sceneStore';
-import { inkingStore, useInkingStore } from '../../store/inkingStore';
+import { inkingStore, useInkingSelector } from '../../store/inkingStore';
 import { shortcutEngine } from '../../tools/ShortcutEngine';
 import { WindowControls } from '../electron/WindowControls';
 
@@ -27,9 +27,15 @@ import { WindowControls } from '../electron/WindowControls';
 const SHORTCUT_CATALOG = shortcutEngine.getShortcutCatalog();
 
 export const TopBar: React.FC = () => {
-  const { boardTitle, canUndo, canRedo, isSettingsOpen, gridPattern, isEnhanceInkedShapesEnabled, isObjectSnappingEnabled } = useCanvasStore();
-  const { isSaving } = useBoardStore();
-  const inking = useInkingStore();
+  const boardTitle = useCanvasSelector((s) => s.boardTitle);
+  const canUndo = useCanvasSelector((s) => s.canUndo);
+  const canRedo = useCanvasSelector((s) => s.canRedo);
+  const isSettingsOpen = useCanvasSelector((s) => s.isSettingsOpen);
+  const gridPattern = useCanvasSelector((s) => s.gridPattern);
+  const isEnhanceInkedShapesEnabled = useCanvasSelector((s) => s.isEnhanceInkedShapesEnabled);
+  const isObjectSnappingEnabled = useCanvasSelector((s) => s.isObjectSnappingEnabled);
+  const isSaving = useBoardSelector((s) => s.isSaving);
+  const inkWithTouch = useInkingSelector((s) => s.inkWithTouch);
   const { mode, toggleTheme } = useTheme();
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -989,13 +995,13 @@ export const TopBar: React.FC = () => {
                     role="switch"
                     title="Toggle Ink with Touch"
                     aria-label="Ink with touch"
-                    aria-checked={inking.inkWithTouch}
-                    onClick={() => inkingStore.setInkWithTouch(!inking.inkWithTouch)}
+                    aria-checked={inkWithTouch}
+                    onClick={() => inkingStore.setInkWithTouch(!inkWithTouch)}
                     style={{
                       width: '38px',
                       height: '20px',
                       borderRadius: '10px',
-                      backgroundColor: inking.inkWithTouch
+                      backgroundColor: inkWithTouch
                         ? 'var(--themePrimary)'
                         : 'var(--colorNeutralStroke1)',
                       border: 'none',
@@ -1015,7 +1021,7 @@ export const TopBar: React.FC = () => {
                         backgroundColor: '#FFFFFF',
                         position: 'absolute',
                         top: '3px',
-                        left: inking.inkWithTouch ? '21px' : '3px',
+                        left: inkWithTouch ? '21px' : '3px',
                         transition: 'left 0.2s cubic-bezier(0.1, 0.9, 0.2, 1)',
                         boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
                       }}

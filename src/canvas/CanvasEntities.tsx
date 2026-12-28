@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useMemo } from 'react';
 import type {
   CanvasEntity,
   InkStrokeEntity,
@@ -26,15 +26,21 @@ const RenderStroke: React.FC<{
 }> = memo(({ stroke, isDark = false, effectGradientIds }) => {
   const isHighlighter = stroke.tool === 'highlighter' || stroke.isHighlighter;
   // Milestone 29.2: Render variable-width outline ribbon for graphic tablets
-  const outlineD = !isHighlighter ? penTool.generateStrokeOutline(stroke.points, stroke.width) : '';
-  const pathD = outlineD ? '' : penTool.generateSmoothPath(stroke.points);
-
-  const startArrow = stroke.arrowStart
-    ? penTool.getArrowHeadForStart(stroke.points, stroke.width)
-    : null;
-  const endArrow = stroke.arrowEnd
-    ? penTool.getArrowHeadForEnd(stroke.points, stroke.width)
-    : null;
+  const { outlineD, pathD, startArrow, endArrow } = useMemo(() => {
+    const computedOutlineD = !isHighlighter
+      ? penTool.generateStrokeOutline(stroke.points, stroke.width)
+      : '';
+    return {
+      outlineD: computedOutlineD,
+      pathD: computedOutlineD ? '' : penTool.generateSmoothPath(stroke.points),
+      startArrow: stroke.arrowStart
+        ? penTool.getArrowHeadForStart(stroke.points, stroke.width)
+        : null,
+      endArrow: stroke.arrowEnd
+        ? penTool.getArrowHeadForEnd(stroke.points, stroke.width)
+        : null,
+    };
+  }, [stroke.points, stroke.width, isHighlighter, stroke.arrowStart, stroke.arrowEnd]);
 
   // Milestone 39: each effect stroke paints with its own anchored gradient.
   const strokeColor = getEffectGradientPaint(stroke, effectGradientIds);
@@ -97,37 +103,49 @@ import { PDFDocumentWidget } from '../components/canvas/PDFDocumentWidget';
 
 export const CanvasEntities: React.FC<CanvasEntitiesProps> = memo(({ entities }) => {
   const { isDark } = useTheme();
-  // Separate highlighters (rendered underneath text/widgets) from foreground pen strokes
-  const highlighterStrokes: InkStrokeEntity[] = [];
-  const penStrokes: InkStrokeEntity[] = [];
-  const otherEntities: CanvasEntity[] = [];
+  // Partition and sort visible entities once per entities reference change.
+  const {
+    highlighterStrokes,
+    penStrokes,
+    otherEntities,
+    effectStrokes,
+    effectGradientIds,
+  } = useMemo(() => {
+    const highlighterStrokes: InkStrokeEntity[] = [];
+    const penStrokes: InkStrokeEntity[] = [];
+    const otherEntities: CanvasEntity[] = [];
+    const effectStrokes: (InkStrokeEntity & { effect: StrokeEffect })[] = [];
+    const effectGradientIds = new Set<string>();
 
-  // Only visible effect strokes need paint-server definitions. Culling them
-  // keeps large boards (>500 strokes) cheap while guaranteeing every rendered
-  // effect stroke has its gradient mounted.
-  const effectStrokes = entities.filter(
-    (entity): entity is InkStrokeEntity & { effect: StrokeEffect } =>
-      entity.type === 'stroke' && isStrokeEffect(entity.effect)
-  );
-  const effectGradientIds = new Set(effectStrokes.map((stroke) => getEffectGradientId(stroke.id)));
-
-  for (const entity of entities) {
-    if (entity.type === 'stroke') {
-      const stroke = entity as InkStrokeEntity;
-      if (stroke.isHighlighter || stroke.tool === 'highlighter') {
-        highlighterStrokes.push(stroke);
+    for (const entity of entities) {
+      if (entity.type === 'stroke') {
+        const stroke = entity as InkStrokeEntity;
+        if (isStrokeEffect(stroke.effect)) {
+          effectStrokes.push(stroke as InkStrokeEntity & { effect: StrokeEffect });
+          effectGradientIds.add(getEffectGradientId(stroke.id));
+        }
+        if (stroke.isHighlighter || stroke.tool === 'highlighter') {
+          highlighterStrokes.push(stroke);
+        } else {
+          penStrokes.push(stroke);
+        }
       } else {
-        penStrokes.push(stroke);
+        otherEntities.push(entity);
       }
-    } else {
-      otherEntities.push(entity);
     }
-  }
 
-  // Sort otherEntities by zIndex so locked images/documents (zIndex: 50) render first, then unlocked items
-  otherEntities.sort((a, b) => (a.zIndex || 100) - (b.zIndex || 100));
+    // Sort otherEntities by zIndex so locked images/documents (zIndex: 50) render first, then unlocked items
+    otherEntities.sort((a, b) => (a.zIndex || 100) - (b.zIndex || 100));
+    penStrokes.sort((a, b) => (a.zIndex || 200) - (b.zIndex || 200));
 
-  penStrokes.sort((a, b) => (a.zIndex || 200) - (b.zIndex || 200));
+    return {
+      highlighterStrokes,
+      penStrokes,
+      otherEntities,
+      effectStrokes,
+      effectGradientIds,
+    };
+  }, [entities]);
 
   return (
     <>

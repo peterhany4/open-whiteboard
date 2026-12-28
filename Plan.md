@@ -1075,19 +1075,20 @@ This project operates on a **Single-Agent Architecture** governed by **GitHub Sp
 
 ---
 
-### Milestone 48A: Runtime Re-Renders, Drag Snapshots & Memoization (Planned — Next)
+### Milestone 48A: Runtime Re-Renders, Drag Snapshots & Memoization (APPROVED)
 > **Spec Kit:** `.specify/specs/048a-runtime-rerender-optimization/`  
 > **Skills Gate:** `vercel-react-best-practices`, `react-ui-guard`, `clean-code-guard`, `test-guard`, `docs-guard`
 
-- [ ] **48A.1 Hot-Path Rendering & Drag Snapshots (`src/canvas/entitySnapshot.ts`, `SelectionOverlay.tsx`, `PDFDocumentWidget.tsx`, `CanvasViewport.tsx`, `sceneStore.ts`, `CanvasEntities.tsx`):**
+- [x] **48A.1 Hot-Path Rendering & Drag Snapshots (`src/canvas/entitySnapshot.ts`, `SelectionOverlay.tsx`, `PDFDocumentWidget.tsx`, `CanvasViewport.tsx`, `sceneStore.ts`, `CanvasEntities.tsx`):**
   - Replace all 5 `JSON.parse(JSON.stringify(...))` drag snapshots with `cloneEntitySnapshot` (sharing immutable `pdfData`/`src` strings by reference).
   - Remove `hoverPoint` / `isHoveringCanvas` `useState` from `CanvasViewport.tsx` and drive the hover cursor via DOM refs / `requestAnimationFrame` (skipping non-inking tools).
   - Memoize `useVisibleEntities` in `sceneStore.ts`, partitioning/sorting in `CanvasEntities.tsx`, and stroke path generation in `RenderStroke`.
-- [ ] **48A.2 Granular Store Selectors (`boardStore.ts`, `inkingStore.ts`, `selectionStore.ts`, shell & canvas widgets):**
+- [x] **48A.2 Granular Store Selectors (`boardStore.ts`, `inkingStore.ts`, `selectionStore.ts`, shell & canvas widgets):**
   - Add `useBoardSelector`, `useInkingSelector`, `useIsEntitySelected`, and `useIsEntityEditing`.
   - Migrate `App.tsx`, `BoardGallery.tsx`, `TopBar.tsx`, `CreateFlyout.tsx`, `ZoomHUD.tsx`, `PdfPagePickerModal.tsx`, and all canvas entity widgets off whole-store subscriptions (`useCanvasSelector` already exists with 0 callers).
-- [ ] **48A.3 Quality Gates, Verification, Docs Sync & Push:**
+- [x] **48A.3 Quality Gates, Verification, Docs Sync & Push:**
   - Run `clean-code-guard` + `react-ui-guard`, author `scratch/test_milestone48a_runtime_opt.js` (`test-guard`), verify Milestone 38–48A suites + `npm run build`, update `Plan.md`, commit, and push.
+  - **Verification:** Milestone 48A (4/4), 47 (25/25), 46 (19/19), 45, 42 (27/27), 41 (50/50), and 38 (11/11) all pass; `npm run build` exits `0` across renderer and Electron (`dist/assets/index-DZeN7gcX.js` 1,027.59 kB / gzip 292.84 kB).
 
 ---
 
@@ -1132,7 +1133,7 @@ This project operates on a **Single-Agent Architecture** governed by **GitHub Sp
 ## 4. Session Resume Tracker
 > **Single-Agent Protocol:** Update these fields before concluding each milestone or session so work resumes cleanly in Gemini (`agy` CLI).
 
-- **Last Completed Sub-Task:** `Milestone 49 Planned & Documented (Option A confirmed: 48A → 48B → 49 → fresh optimization audit). Authored Spec Kit artifacts under .specify/specs/049-responsive-devices-and-resolutions/ covering responsive gaps, singleton useViewportSelector, non-overlapping tablet HUD (width < 1080), phone TopBar overflow menu, --wb-inv-scale SelectionOverlay, dynamic ruler sizing, safe-area/dvh tokens, and ResizeObserver canvas sync.`
-- **Current Active Sub-Task:** `Ready to Execute Milestone 48A (then 48B, then 49, then post-milestone optimization audit).`
-- **Active Spec Kit Path:** `.specify/specs/048a-runtime-rerender-optimization/tasks.md`
-- **Next Recommended Action:** *Read `Plan.md` and `.specify/memory/constitution.md`, then execute Milestone 48A following `.specify/specs/048a-runtime-rerender-optimization/tasks.md`.*
+- **Last Completed Sub-Task:** `Milestone 48A APPROVED & Shipped: Added cloneEntitySnapshot/cloneEntitySnapshots (replaced all 5 drag JSON deep-clones), isolated CanvasViewport hover cursor to DOM refs + rAF with resolveBaseCursor(), memoized useVisibleEntities/CanvasEntities/RenderStroke, added useBoardSelector/useIsEntitySelected/useIsEntityEditing, and migrated 6 shell components + 7 canvas widgets to granular selectors. Verified M48A (4/4), M47 (25/25), M46 (19/19), M45, M42 (27/27), M41 (50/50), M38 (11/11), and npm run build (0 errors).`
+- **Current Active Sub-Task:** `Ready to Execute Milestone 48B (then Milestone 49, then post-milestone optimization audit).`
+- **Active Spec Kit Path:** `.specify/specs/048b-bundle-splitting-vercel-cache/tasks.md`
+- **Next Recommended Action:** *Read `Plan.md` and `.specify/memory/constitution.md`, then execute Milestone 48B following `.specify/specs/048b-bundle-splitting-vercel-cache/tasks.md`.*

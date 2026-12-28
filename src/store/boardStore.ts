@@ -1534,3 +1534,7 @@ export const boardStore = new BoardStore();
 export function useBoardStore() {
   return useSyncExternalStore(boardStore.subscribe, boardStore.getSnapshot);
 }
+
+export function useBoardSelector<T>(selector: (state: BoardStoreState) => T): T {
+  return useSyncExternalStore(boardStore.subscribe, () => selector(boardStore.getState()));
+}

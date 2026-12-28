@@ -1,5 +1,5 @@
 import React from 'react';
-import { useCanvasStore, canvasStore } from '../../store/canvasStore';
+import { useCanvasSelector, canvasStore } from '../../store/canvasStore';
 import { sceneStore } from '../../store/sceneStore';
 import { useTheme } from '../../theme';
 import {
@@ -166,7 +166,7 @@ const ZoomPopover: React.FC<ZoomPopoverProps> = ({ zoomPercent, onApplyZoom }) =
 };
 
 export const ZoomHUD: React.FC = () => {
-  const { zoom } = useCanvasStore();
+  const zoom = useCanvasSelector((s) => s.zoom);
   const { mode, toggleTheme } = useTheme();
   const [isZoomPopoverOpen, setIsZoomPopoverOpen] = React.useState(false);
 

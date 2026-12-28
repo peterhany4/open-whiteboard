@@ -35,23 +35,23 @@ description: "Task checklist for Milestone 48A: Runtime Re-Renders, Drag Snapsho
 
 ## Phase 1: Hot-Path Rendering & Drag Snapshots
 
-- [ ] T001 Create `src/canvas/entitySnapshot.ts` (`cloneEntitySnapshot`) and replace all 5 `JSON.parse(JSON.stringify(...))` snapshot calls in `SelectionOverlay.tsx` and `PDFDocumentWidget.tsx`.
-- [ ] T002 Remove `hoverPoint` / `isHoveringCanvas` `useState` from `src/canvas/CanvasViewport.tsx` and drive the hover cursor via DOM refs / `requestAnimationFrame` (skipping non-inking tools).
-- [ ] T003 Memoize `useVisibleEntities` in `src/store/sceneStore.ts` and partition/sort + `RenderStroke` paths in `src/canvas/CanvasEntities.tsx`.
+- [x] T001 Create `src/canvas/entitySnapshot.ts` (`cloneEntitySnapshot`) and replace all 5 `JSON.parse(JSON.stringify(...))` snapshot calls in `SelectionOverlay.tsx` and `PDFDocumentWidget.tsx`.
+- [x] T002 Remove `hoverPoint` / `isHoveringCanvas` `useState` from `src/canvas/CanvasViewport.tsx` and drive the hover cursor via DOM refs / `requestAnimationFrame` (skipping non-inking tools).
+- [x] T003 Memoize `useVisibleEntities` in `src/store/sceneStore.ts` and partition/sort + `RenderStroke` paths in `src/canvas/CanvasEntities.tsx`.
 
 ---
 
 ## Phase 2: Granular Store Selectors
 
-- [ ] T004 Add `useBoardSelector`, `useInkingSelector`, `useIsEntitySelected`, and `useIsEntityEditing` in `boardStore.ts`, `inkingStore.ts`, and `selectionStore.ts`.
-- [ ] T005 Migrate `App.tsx`, `BoardGallery.tsx`, `TopBar.tsx`, `CreateFlyout.tsx`, `ZoomHUD.tsx`, and `PdfPagePickerModal.tsx` to granular selectors / deferred `getState()` reads.
-- [ ] T006 Migrate canvas widgets (`StickyNoteWidget`, `TextBoxWidget`, `ShapeWidget`, `NoteGridWidget`, `ReactionWidget`, `ImageWidget`, `PDFDocumentWidget`) to per-entity boolean selectors.
+- [x] T004 Add `useBoardSelector`, `useInkingSelector`, `useIsEntitySelected`, and `useIsEntityEditing` in `boardStore.ts`, `inkingStore.ts`, and `selectionStore.ts`.
+- [x] T005 Migrate `App.tsx`, `BoardGallery.tsx`, `TopBar.tsx`, `CreateFlyout.tsx`, `ZoomHUD.tsx`, and `PdfPagePickerModal.tsx` to granular selectors / deferred `getState()` reads.
+- [x] T006 Migrate canvas widgets (`StickyNoteWidget`, `TextBoxWidget`, `ShapeWidget`, `NoteGridWidget`, `ReactionWidget`, `ImageWidget`, `PDFDocumentWidget`) to per-entity boolean selectors.
 
 ---
 
 ## Phase 3: Quality Gates, Verification, Docs Sync & Push
 
-- [ ] T007 Run `clean-code-guard` and `react-ui-guard` on all modified files in `src/`.
-- [ ] T008 Author `scratch/test_milestone48a_runtime_opt.js` (verifying `cloneEntitySnapshot` reference sharing vs geometry cloning and memoized `useVisibleEntities` / selector stability) and audit with `test-guard`.
-- [ ] T009 Execute Milestone 38, 41, 42, 45, 46, 47, and 48A suites plus `npm run build` (0 errors).
-- [ ] T010 Run `docs-guard`, tick off checkboxes in `tasks.md` and `Plan.md`, update Section 4 pointing to Milestone 48B, commit, and push to `origin/main`.
+- [x] T007 Run `clean-code-guard` and `react-ui-guard` on all modified files in `src/`.
+- [x] T008 Author `scratch/test_milestone48a_runtime_opt.js` (verifying `cloneEntitySnapshot` reference sharing vs geometry cloning and memoized `useVisibleEntities` / selector stability) and audit with `test-guard`.
+- [x] T009 Execute Milestone 38, 41, 42, 45, 46, 47, and 48A suites plus `npm run build` (0 errors).
+- [x] T010 Run `docs-guard`, tick off checkboxes in `tasks.md` and `Plan.md`, update Section 4 pointing to Milestone 48B, commit, and push to `origin/main`.

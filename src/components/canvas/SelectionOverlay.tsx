@@ -13,6 +13,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSelectionStore, selectionStore } from '../../store/selectionStore';
 import { sceneStore } from '../../store/sceneStore';
 import { historyManager } from '../../canvas/history';
+import { cloneEntitySnapshot, cloneEntitySnapshots } from '../../canvas/entitySnapshot';
 import type { CanvasEntity, InkStrokeEntity, NoteEntity, NoteGridEntity, TextEntity, ShapeEntity, ReactionEntity, ImageEntity, PDFDocumentEntity, AABB } from '../../canvas/sceneGraph';
 import { screenToWorld } from '../../canvas/camera';
 import { findTopEntityAtPoint } from '../../tools/SelectTool';
@@ -134,7 +135,7 @@ export const SelectionOverlay: React.FC = () => {
           dragInitialRef.current = {
             startX: e.clientX,
             startY: e.clientY,
-            entities: [JSON.parse(JSON.stringify(topEntity))],
+            entities: [cloneEntitySnapshot(topEntity)],
             initialBounds: { ...topEntity.bounds },
           };
           return;
@@ -186,7 +187,7 @@ export const SelectionOverlay: React.FC = () => {
       dragInitialRef.current = {
         startX: e.clientX,
         startY: e.clientY,
-        entities: JSON.parse(JSON.stringify(entitiesToMove)),
+        entities: cloneEntitySnapshots(entitiesToMove),
         initialBounds: { ...selectionBounds },
       };
       dragCandidatesRef.current = allScene.filter((sceneEntity) => !selectedIds.has(sceneEntity.id));
@@ -211,7 +212,7 @@ export const SelectionOverlay: React.FC = () => {
       dragInitialRef.current = {
         startX: e.clientX,
         startY: e.clientY,
-        entities: JSON.parse(JSON.stringify(currentEntities)),
+        entities: cloneEntitySnapshots(currentEntities),
         initialBounds: { ...selectionBounds },
       };
     },
@@ -235,7 +236,7 @@ export const SelectionOverlay: React.FC = () => {
       dragInitialRef.current = {
         startX: e.clientX,
         startY: e.clientY,
-        entities: JSON.parse(JSON.stringify(currentEntities)),
+        entities: cloneEntitySnapshots(currentEntities),
         initialBounds: { ...selectionBounds },
       };
     },

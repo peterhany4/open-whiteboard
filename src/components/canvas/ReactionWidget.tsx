@@ -10,7 +10,7 @@
 
 import React, { useCallback } from 'react';
 import type { ReactionEntity, ReactionKind } from '../../canvas/sceneGraph';
-import { selectionStore, useSelectionStore } from '../../store/selectionStore';
+import { selectionStore, useIsEntitySelected } from '../../store/selectionStore';
 import { ThumbLikeIcon, HeartIcon, CheckmarkIcon } from '../../assets/icons';
 
 interface ReactionWidgetProps {
@@ -18,8 +18,7 @@ interface ReactionWidgetProps {
 }
 
 export const ReactionWidget: React.FC<ReactionWidgetProps> = ({ reaction }) => {
-  const { isSelected } = useSelectionStore();
-  const selected = isSelected(reaction.id);
+  const selected = useIsEntitySelected(reaction.id);
 
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
