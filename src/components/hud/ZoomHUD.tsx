@@ -9,6 +9,11 @@ import {
   SunIcon,
   MoonIcon,
 } from '../../assets/icons';
+import {
+  useIsCompactHud,
+  useIsPhone,
+  useIsShortViewport,
+} from '../../hooks/useViewport';
 
 const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const MIN_ZOOM_PERCENT = 10;
@@ -17,10 +22,11 @@ const SLIDER_MAX_PERCENT = 400;
 
 interface ZoomPopoverProps {
   zoomPercent: number;
+  openDownward: boolean;
   onApplyZoom: (scale: number) => void;
 }
 
-const ZoomPopover: React.FC<ZoomPopoverProps> = ({ zoomPercent, onApplyZoom }) => {
+const ZoomPopover: React.FC<ZoomPopoverProps> = ({ zoomPercent, openDownward, onApplyZoom }) => {
   const [zoomDraft, setZoomDraft] = React.useState(String(zoomPercent));
 
   React.useEffect(() => {
@@ -57,9 +63,14 @@ const ZoomPopover: React.FC<ZoomPopoverProps> = ({ zoomPercent, onApplyZoom }) =
       aria-label="Zoom controls"
       style={{
         position: 'absolute',
-        bottom: 'calc(100% + 10px)',
+        ...(openDownward
+          ? { top: 'calc(100% + 10px)', bottom: 'auto' }
+          : { bottom: 'calc(100% + 10px)', top: 'auto' }),
         right: 0,
         width: '232px',
+        maxWidth: 'calc(100vw - 24px)',
+        maxHeight: 'calc(100dvh - 150px - var(--wb-safe-top, 0px) - var(--wb-safe-bottom, 0px))',
+        overflowY: 'auto',
         padding: '12px',
         borderRadius: 'var(--wb-card-border-radius, 8px)',
         backgroundColor: 'var(--wb-acrylic-background)',
@@ -72,7 +83,7 @@ const ZoomPopover: React.FC<ZoomPopoverProps> = ({ zoomPercent, onApplyZoom }) =
         display: 'flex',
         flexDirection: 'column',
         gap: '10px',
-        animation: 'wbPopoverFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
+        animation: 'wbMenuFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
       }}
     >
       <span
@@ -170,18 +181,10 @@ export const ZoomHUD: React.FC = () => {
   const { mode, toggleTheme } = useTheme();
   const [isZoomPopoverOpen, setIsZoomPopoverOpen] = React.useState(false);
 
-  // Milestone 29.4: Mobile responsive breakpoint (<640px)
-  const [isMobile, setIsMobile] = React.useState(
-    typeof window !== 'undefined' ? window.innerWidth < 640 : false
-  );
-
-  React.useEffect(() => {
-    function handleResize() {
-      setIsMobile(window.innerWidth < 640);
-    }
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+  const isCompactHud = useIsCompactHud();
+  const isPhone = useIsPhone();
+  const isShortViewport = useIsShortViewport();
+  const dockTopRight = isPhone && isShortViewport;
 
   // Outside click & Escape dismissal for the Zoom popover
   React.useEffect(() => {
@@ -217,8 +220,19 @@ export const ZoomHUD: React.FC = () => {
       aria-label="Zoom and Theme HUD"
       style={{
         position: 'fixed',
-        bottom: isMobile ? '84px' : '20px',
-        right: isMobile ? '12px' : '20px',
+        ...(dockTopRight
+          ? {
+              top: 'calc(var(--wb-header-height, 48px) + var(--wb-safe-top, 0px) + 8px)',
+              bottom: 'auto',
+            }
+          : {
+              bottom: isCompactHud
+                ? 'calc(80px + var(--wb-safe-bottom, 0px))'
+                : 'calc(20px + var(--wb-safe-bottom, 0px))',
+            }),
+        right: isCompactHud
+          ? 'calc(12px + var(--wb-safe-right, 0px))'
+          : 'calc(20px + var(--wb-safe-right, 0px))',
         height: '42px',
         padding: '0 8px',
         display: 'flex',
@@ -320,7 +334,14 @@ export const ZoomHUD: React.FC = () => {
 
       {/* 4. Fit to Screen */}
       <button
-        onClick={() => canvasStore.fitToScreen(sceneStore.getCanvasBounds())}
+        onClick={() =>
+          canvasStore.fitToScreen(sceneStore.getCanvasBounds(), undefined, {
+            top: dockTopRight ? 104 : 56,
+            right: 16,
+            bottom: dockTopRight ? 72 : isCompactHud ? 132 : 84,
+            left: 16,
+          })
+        }
         title="Fit to Screen"
         aria-label="Fit to Screen"
         style={{
@@ -387,6 +408,7 @@ export const ZoomHUD: React.FC = () => {
       {isZoomPopoverOpen && (
         <ZoomPopover
           zoomPercent={zoomPercent}
+          openDownward={dockTopRight}
           onApplyZoom={(scale) => canvasStore.setZoom(scale)}
         />
       )}

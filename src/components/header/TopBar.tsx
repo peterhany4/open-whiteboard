@@ -14,7 +14,9 @@ import {
   DocumentPDFIcon,
   ImageIcon,
   HandIcon,
+  MoreIcon,
 } from '../../assets/icons';
+import { useIsPhone, useIsCoarsePointer } from '../../hooks/useViewport';
 import type { GridPatternType } from '../../canvas/grid';
 import { ExportEngine } from '../../tools/ExportEngine';
 import { useBoardSelector, boardStore } from '../../store/boardStore';
@@ -43,23 +45,17 @@ export const TopBar: React.FC = () => {
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // Milestone 29.4: Mobile responsive breakpoint (<640px)
-  const [isMobile, setIsMobile] = useState(
-    typeof window !== 'undefined' ? window.innerWidth < 640 : false
-  );
+  const isPhone = useIsPhone();
+  const isCoarsePointer = useIsCoarsePointer();
+  const iconButtonSize = isCoarsePointer ? '36px' : '32px';
 
-  useEffect(() => {
-    function handleResize() {
-      setIsMobile(window.innerWidth < 640);
-    }
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
   const exportRef = useRef<HTMLDivElement>(null);
   const shortcutsRef = useRef<HTMLDivElement>(null);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setTitleInput(boardTitle);
@@ -72,10 +68,35 @@ export const TopBar: React.FC = () => {
     }
   }, [isEditingTitle]);
 
+  // Outside click to close mobile overflow menu
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    function handlePointerDown(e: MouseEvent) {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+        setIsMobileMenuOpen(false);
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setIsMobileMenuOpen(false);
+      }
+    }
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isMobileMenuOpen]);
+
   // Outside click to close settings
   useEffect(() => {
     function handlePointerDown(e: MouseEvent) {
-      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
+      if (
+        settingsRef.current &&
+        !settingsRef.current.contains(e.target as Node) &&
+        !(mobileMenuRef.current && mobileMenuRef.current.contains(e.target as Node))
+      ) {
         canvasStore.closeSettings();
       }
     }
@@ -88,7 +109,11 @@ export const TopBar: React.FC = () => {
   // Outside click to close export dropdown
   useEffect(() => {
     function handlePointerDown(e: MouseEvent) {
-      if (exportRef.current && !exportRef.current.contains(e.target as Node)) {
+      if (
+        exportRef.current &&
+        !exportRef.current.contains(e.target as Node) &&
+        !(mobileMenuRef.current && mobileMenuRef.current.contains(e.target as Node))
+      ) {
         setIsExportOpen(false);
       }
     }
@@ -103,7 +128,11 @@ export const TopBar: React.FC = () => {
     if (!isShortcutsOpen) return;
 
     function handlePointerDown(e: MouseEvent) {
-      if (shortcutsRef.current && !shortcutsRef.current.contains(e.target as Node)) {
+      if (
+        shortcutsRef.current &&
+        !shortcutsRef.current.contains(e.target as Node) &&
+        !(mobileMenuRef.current && mobileMenuRef.current.contains(e.target as Node))
+      ) {
         setIsShortcutsOpen(false);
       }
     }
@@ -230,11 +259,12 @@ export const TopBar: React.FC = () => {
         top: 0,
         left: 0,
         right: 0,
-        height: 'var(--wb-header-height, 48px)',
-        padding: '0 0 0 14px',
+        height: 'calc(var(--wb-header-height, 48px) + var(--wb-safe-top, 0px))',
+        padding: 'var(--wb-safe-top, 0px) var(--wb-safe-right, 0px) 0 calc(10px + var(--wb-safe-left, 0px))',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
+        gap: '6px',
         backgroundColor: 'var(--wb-acrylic-background)',
         backdropFilter: 'var(--wb-acrylic-backdrop-filter)',
         WebkitBackdropFilter: 'var(--wb-acrylic-backdrop-filter)',
@@ -246,7 +276,7 @@ export const TopBar: React.FC = () => {
       }}
     >
       {/* Left: App Logo, Board Title & History */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', WebkitAppRegion: 'no-drag' as any }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: isPhone ? '4px' : '8px', minWidth: 0, flex: 1, WebkitAppRegion: 'no-drag' as any }}>
         {/* Navigation button back to Whiteboard Gallery */}
         <button
           onClick={() => boardStore.navigateTo('gallery')}
@@ -298,19 +328,22 @@ export const TopBar: React.FC = () => {
               />
             </svg>
           </div>
-          <span
-            style={{
-              fontSize: '12px',
-              fontWeight: 500,
-              color: 'var(--wb-text-secondary)',
-            }}
-          >
-            My whiteboards
-          </span>
+          {!isPhone && (
+            <span
+              style={{
+                fontSize: '12px',
+                fontWeight: 500,
+                color: 'var(--wb-text-secondary)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              My whiteboards
+            </span>
+          )}
         </button>
 
         {/* Small vertical divider */}
-        <div style={{ width: '1px', height: '18px', backgroundColor: 'var(--wb-acrylic-border)' }} />
+        <div style={{ width: '1px', height: '18px', backgroundColor: 'var(--wb-acrylic-border)', flexShrink: 0 }} />
 
         {/* Board Title (Clickable & Editable) */}
         {isEditingTitle ? (
@@ -330,7 +363,8 @@ export const TopBar: React.FC = () => {
               backgroundColor: 'var(--colorNeutralBackground1)',
               color: 'var(--colorNeutralForeground1)',
               outline: 'none',
-              width: '180px',
+              width: isPhone ? 'min(180px, 40vw)' : '180px',
+              minWidth: 0,
             }}
           />
         ) : (
@@ -341,7 +375,7 @@ export const TopBar: React.FC = () => {
               background: 'transparent',
               border: '1px solid transparent',
               borderRadius: '4px',
-              padding: '2px 8px',
+              padding: isPhone ? '2px 4px' : '2px 8px',
               fontSize: '14px',
               fontWeight: 600,
               color: 'var(--colorNeutralForeground1)',
@@ -349,6 +383,8 @@ export const TopBar: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
+              minWidth: 0,
+              flexShrink: 1,
               transition: 'background-color 0.12s ease',
             }}
             onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--colorNeutralBackground1Hover)')}
@@ -356,7 +392,7 @@ export const TopBar: React.FC = () => {
           >
             <span
               style={{
-                maxWidth: isMobile ? '95px' : '220px',
+                maxWidth: isPhone ? '100%' : '220px',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -364,12 +400,13 @@ export const TopBar: React.FC = () => {
             >
               {boardTitle}
             </span>
-            {!isMobile && (
+            {!isPhone && (
               <span
                 style={{
                   fontSize: '11px',
                   color: isSaving ? 'var(--wb-color-brand, #0078D4)' : 'var(--colorNeutralForeground3)',
                   fontWeight: 400,
+                  flexShrink: 0,
                 }}
               >
                 {isSaving ? 'Saving...' : 'Saved'}
@@ -379,7 +416,9 @@ export const TopBar: React.FC = () => {
         )}
 
         {/* Divider */}
-        <div style={{ width: '1px', height: '20px', backgroundColor: 'var(--colorNeutralStroke1)', margin: '0 4px' }} />
+        {!isPhone && (
+          <div style={{ width: '1px', height: '20px', backgroundColor: 'var(--colorNeutralStroke1)', margin: '0 4px', flexShrink: 0 }} />
+        )}
 
         {/* Undo Button */}
         <button
@@ -388,8 +427,9 @@ export const TopBar: React.FC = () => {
           title="Undo (Ctrl+Z)"
           aria-label="Undo"
           style={{
-            width: '32px',
-            height: '32px',
+            width: iconButtonSize,
+            height: iconButtonSize,
+            flexShrink: 0,
             borderRadius: '6px',
             border: 'none',
             backgroundColor: 'transparent',
@@ -418,8 +458,9 @@ export const TopBar: React.FC = () => {
           title="Redo (Ctrl+Y)"
           aria-label="Redo"
           style={{
-            width: '32px',
-            height: '32px',
+            width: iconButtonSize,
+            height: iconButtonSize,
+            flexShrink: 0,
             borderRadius: '6px',
             border: 'none',
             backgroundColor: 'transparent',
@@ -442,10 +483,180 @@ export const TopBar: React.FC = () => {
         </button>
       </div>
 
-      {/* Right: Export Menu, Settings, Window Controls */}
-      <div style={{ display: 'flex', alignItems: 'center', height: '100%', gap: '8px', WebkitAppRegion: 'no-drag' as any }}>
+      {/* Right: Export Menu, Settings, Window Controls (collapsed to More menu on phones) */}
+      <div style={{ display: 'flex', alignItems: 'center', height: '100%', gap: isPhone ? '2px' : '8px', flexShrink: 0, WebkitAppRegion: 'no-drag' as any }}>
+        {/* Phone Overflow Menu (< 640px) */}
+        {isPhone && (
+          <div ref={mobileMenuRef} style={{ position: 'relative', marginRight: '6px' }}>
+            <button
+              id="wb-mobile-header-menu-btn"
+              type="button"
+              onClick={() => {
+                setIsMobileMenuOpen((open) => !open);
+                setIsExportOpen(false);
+                setIsShortcutsOpen(false);
+                canvasStore.closeSettings();
+              }}
+              title="More options"
+              aria-label="More options"
+              aria-haspopup="menu"
+              aria-expanded={isMobileMenuOpen}
+              style={{
+                width: iconButtonSize,
+                height: iconButtonSize,
+                borderRadius: '6px',
+                border: 'none',
+                backgroundColor: isMobileMenuOpen ? 'var(--colorNeutralBackground1Hover)' : 'transparent',
+                color: 'var(--colorNeutralForeground1)',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 0,
+              }}
+            >
+              <MoreIcon size={20} />
+            </button>
+
+            {isMobileMenuOpen && (
+              <div
+                id="wb-mobile-header-menu"
+                role="menu"
+                style={{
+                  position: 'fixed',
+                  top: 'calc(var(--wb-header-height, 48px) + var(--wb-safe-top, 0px) + 8px)',
+                  right: 'calc(12px + var(--wb-safe-right, 0px))',
+                  width: '220px',
+                  maxWidth: 'calc(100vw - 24px)',
+                  maxHeight: 'calc(100dvh - var(--wb-header-height, 48px) - var(--wb-safe-top, 0px) - 24px)',
+                  overflowY: 'auto',
+                  padding: '6px',
+                  borderRadius: '8px',
+                  backgroundColor: 'var(--wb-acrylic-background)',
+                  backdropFilter: 'var(--wb-acrylic-backdrop-filter)',
+                  WebkitBackdropFilter: 'var(--wb-acrylic-backdrop-filter)',
+                  border: 'var(--wb-acrylic-border)',
+                  boxShadow: 'var(--shadow16)',
+                  color: 'var(--colorNeutralForeground1)',
+                  zIndex: 1120,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                  animation: 'wbMenuFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
+                }}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    setIsExportOpen(true);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '10px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'inherit',
+                    fontSize: '13px',
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <ExportIcon size={18} color="var(--themePrimary)" />
+                  <span>Export</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    canvasStore.toggleSettings();
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '10px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'inherit',
+                    fontSize: '13px',
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <SettingsIcon size={18} />
+                  <span>Settings</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    setIsShortcutsOpen(true);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '10px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'inherit',
+                    fontSize: '13px',
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <rect x="2" y="5" width="16" height="10" rx="2" stroke="currentColor" strokeWidth="1.5" />
+                    <path d="M5 8h1M8 8h1M11 8h1M14 8h1M5 11h1M8 11h1M11 11h1M14 11h1M7.5 13.5h5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                  <span>Shortcuts</span>
+                </button>
+                <div style={{ height: '1px', backgroundColor: 'var(--colorNeutralStroke1)', margin: '4px 0' }} />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    toggleTheme();
+                    setIsMobileMenuOpen(false);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '10px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'inherit',
+                    fontSize: '13px',
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  {mode === 'Light' ? <MoonIcon size={18} /> : <SunIcon size={18} />}
+                  <span>{mode === 'Light' ? 'Dark mode' : 'Light mode'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Keyboard Shortcuts & Gestures Guide */}
         <div ref={shortcutsRef} style={{ position: 'relative' }}>
+          {!isPhone && (
           <button
             id="wb-shortcuts-btn"
             onClick={() => setIsShortcutsOpen((open) => !open)}
@@ -455,8 +666,8 @@ export const TopBar: React.FC = () => {
             aria-controls="wb-shortcuts-popover"
             aria-expanded={isShortcutsOpen}
             style={{
-              width: '32px',
-              height: '32px',
+              width: iconButtonSize,
+              height: iconButtonSize,
               borderRadius: '6px',
               border: 'none',
               backgroundColor: isShortcutsOpen ? 'var(--colorNeutralBackground1Hover)' : 'transparent',
@@ -483,6 +694,7 @@ export const TopBar: React.FC = () => {
               />
             </svg>
           </button>
+          )}
 
           {isShortcutsOpen && (
             <div
@@ -490,11 +702,12 @@ export const TopBar: React.FC = () => {
               role="dialog"
               aria-label="Keyboard shortcuts and gestures"
               style={{
-                position: 'absolute',
-                top: 'calc(100% + 8px)',
-                right: 0,
+                position: isPhone ? 'fixed' : 'absolute',
+                top: isPhone ? 'calc(var(--wb-header-height, 48px) + var(--wb-safe-top, 0px) + 8px)' : 'calc(100% + 8px)',
+                right: isPhone ? 'calc(12px + var(--wb-safe-right, 0px))' : 0,
                 width: '340px',
-                maxHeight: 'min(70vh, 540px)',
+                maxWidth: 'calc(100vw - 24px)',
+                maxHeight: 'min(70dvh, 540px, calc(100dvh - var(--wb-header-height, 48px) - var(--wb-safe-top, 0px) - 24px))',
                 overflowY: 'auto',
                 padding: '12px',
                 borderRadius: 'var(--wb-card-border-radius, 8px)',
@@ -508,7 +721,7 @@ export const TopBar: React.FC = () => {
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '12px',
-                animation: 'wbPopoverFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
+                animation: 'wbMenuFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
               }}
             >
               <span
@@ -575,6 +788,7 @@ export const TopBar: React.FC = () => {
 
         {/* Export Menu Dropdown */}
         <div ref={exportRef} style={{ position: 'relative' }}>
+          {!isPhone && (
           <button
             onClick={() => setIsExportOpen(!isExportOpen)}
             title="Export Whiteboard (PNG, SVG, PDF)"
@@ -604,18 +818,22 @@ export const TopBar: React.FC = () => {
             }}
           >
             <ExportIcon size={16} color="var(--themePrimary)" />
-            {!isMobile && <span>{isExporting ? 'Exporting...' : 'Export'}</span>}
-            {!isMobile && <ChevronDownIcon size={12} />}
+            <span>{isExporting ? 'Exporting...' : 'Export'}</span>
+            <ChevronDownIcon size={12} />
           </button>
+          )}
 
           {/* Export Menu Dropdown Popover */}
           {isExportOpen && (
             <div
               style={{
-                position: 'absolute',
-                top: 'calc(100% + 8px)',
-                right: 0,
+                position: isPhone ? 'fixed' : 'absolute',
+                top: isPhone ? 'calc(var(--wb-header-height, 48px) + var(--wb-safe-top, 0px) + 8px)' : 'calc(100% + 8px)',
+                right: isPhone ? 'calc(12px + var(--wb-safe-right, 0px))' : 0,
                 width: '280px',
+                maxWidth: 'calc(100vw - 24px)',
+                maxHeight: 'calc(100dvh - var(--wb-header-height, 48px) - var(--wb-safe-top, 0px) - 24px)',
+                overflowY: 'auto',
                 padding: '8px',
                 borderRadius: '8px',
                 backgroundColor: 'var(--wb-acrylic-background)',
@@ -628,7 +846,7 @@ export const TopBar: React.FC = () => {
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '4px',
-                animation: 'wbPopoverFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
+                animation: 'wbMenuFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
               }}
             >
               <div
@@ -789,14 +1007,15 @@ export const TopBar: React.FC = () => {
 
         {/* Settings Menu Button & Popover */}
         <div ref={settingsRef} style={{ position: 'relative' }}>
+          {!isPhone && (
           <button
             onClick={() => canvasStore.toggleSettings()}
             title="Settings & Canvas Preferences"
             aria-label="Settings"
             aria-expanded={isSettingsOpen}
             style={{
-              width: '32px',
-              height: '32px',
+              width: iconButtonSize,
+              height: iconButtonSize,
               borderRadius: '6px',
               border: 'none',
               backgroundColor: isSettingsOpen ? 'var(--colorNeutralBackground1Hover)' : 'transparent',
@@ -815,15 +1034,19 @@ export const TopBar: React.FC = () => {
           >
             <SettingsIcon size={20} />
           </button>
+          )}
 
           {/* Settings Menu Dropdown */}
           {isSettingsOpen && (
             <div
               style={{
-                position: 'absolute',
-                top: 'calc(100% + 8px)',
-                right: 0,
+                position: isPhone ? 'fixed' : 'absolute',
+                top: isPhone ? 'calc(var(--wb-header-height, 48px) + var(--wb-safe-top, 0px) + 8px)' : 'calc(100% + 8px)',
+                right: isPhone ? 'calc(12px + var(--wb-safe-right, 0px))' : 0,
                 width: '260px',
+                maxWidth: 'calc(100vw - 24px)',
+                maxHeight: 'calc(100dvh - var(--wb-header-height, 48px) - var(--wb-safe-top, 0px) - 24px)',
+                overflowY: 'auto',
                 padding: '12px',
                 borderRadius: 'var(--wb-card-border-radius, 8px)',
                 backgroundColor: 'var(--wb-acrylic-background)',
@@ -836,7 +1059,7 @@ export const TopBar: React.FC = () => {
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '10px',
-                animation: 'wbPopoverFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
+                animation: 'wbMenuFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>

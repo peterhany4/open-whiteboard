@@ -5,11 +5,14 @@ import { BoardGalleryHeader } from './BoardGalleryHeader';
 import { NewBoardCard } from './NewBoardCard';
 import { BoardCard } from './BoardCard';
 import { SearchIcon } from '../../assets/icons';
+import { useIsPhone, useViewportSelector } from '../../hooks/useViewport';
 
 export const BoardGallery: React.FC = () => {
   const searchQuery = useBoardSelector((s) => s.searchQuery);
   const isLoading = useBoardSelector((s) => s.isLoading);
   const { mode } = useTheme();
+  const isPhone = useIsPhone();
+  const isTablet = useViewportSelector((v) => v.isTablet);
 
   useEffect(() => {
     boardStore.initialize();
@@ -43,11 +46,15 @@ export const BoardGallery: React.FC = () => {
           maxWidth: '1440px',
           width: '100%',
           margin: '0 auto',
-          padding: '36px 40px 60px 40px',
+          padding: isPhone
+            ? '20px calc(16px + var(--wb-safe-right, 0px)) calc(40px + var(--wb-safe-bottom, 0px)) calc(16px + var(--wb-safe-left, 0px))'
+            : isTablet
+            ? '28px calc(24px + var(--wb-safe-right, 0px)) calc(48px + var(--wb-safe-bottom, 0px)) calc(24px + var(--wb-safe-left, 0px))'
+            : '36px calc(40px + var(--wb-safe-right, 0px)) calc(60px + var(--wb-safe-bottom, 0px)) calc(40px + var(--wb-safe-left, 0px))',
           boxSizing: 'border-box',
           display: 'flex',
           flexDirection: 'column',
-          gap: '24px',
+          gap: isPhone ? '16px' : '24px',
         }}
       >
         {/* Section Header: "Recent" (Module 517955: boardListHeader) */}
@@ -63,7 +70,7 @@ export const BoardGallery: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <h1
               style={{
-                fontSize: '22px',
+                fontSize: isPhone ? '18px' : '22px',
                 fontWeight: 700,
                 color: 'var(--wb-text-primary)',
                 letterSpacing: '-0.3px',
@@ -115,8 +122,8 @@ export const BoardGallery: React.FC = () => {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-              gap: '24px',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))',
+              gap: isPhone ? '14px' : isTablet ? '20px' : '24px',
               width: '100%',
             }}
           >

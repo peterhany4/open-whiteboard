@@ -8,6 +8,7 @@ import { sceneStore } from '../../store/sceneStore';
 import { boardStore } from '../../store/boardStore';
 import { toastStore } from '../../store/toastStore';
 import { canvasStore } from '../../store/canvasStore';
+import { clampPopoverBox } from '../../hooks/useViewport';
 
 interface EraserPopoverProps {
   onClose: () => void;
@@ -34,12 +35,14 @@ export const EraserPopover: React.FC<EraserPopoverProps> = ({ onClose }) => {
   useEffect(() => {
     updatePosition();
     window.addEventListener('resize', updatePosition);
+    window.visualViewport?.addEventListener('resize', updatePosition);
     const ribbonEl = document.getElementById('whiteboard-ink-toolbar');
     if (ribbonEl) {
       ribbonEl.addEventListener('scroll', updatePosition, { passive: true });
     }
     return () => {
       window.removeEventListener('resize', updatePosition);
+      window.visualViewport?.removeEventListener('resize', updatePosition);
       if (ribbonEl) {
         ribbonEl.removeEventListener('scroll', updatePosition);
       }
@@ -49,19 +52,7 @@ export const EraserPopover: React.FC<EraserPopoverProps> = ({ onClose }) => {
   useEffect(() => {
     if (!popoverRef.current || !anchorPos) return;
     const popoverWidth = popoverRef.current.offsetWidth || 210;
-    const halfW = popoverWidth / 2;
-    const margin = 12;
-
-    const currentLeft = anchorPos.left - halfW;
-    const currentRight = anchorPos.left + halfW;
-
-    let shift = 0;
-    if (currentLeft < margin) {
-      shift = margin - currentLeft;
-    } else if (currentRight > window.innerWidth - margin) {
-      shift = window.innerWidth - margin - currentRight;
-    }
-    setShiftX(shift);
+    setShiftX(clampPopoverBox(anchorPos.left, popoverWidth, window.innerWidth, 12));
   }, [anchorPos]);
 
   useEffect(() => {
@@ -132,6 +123,9 @@ export const EraserPopover: React.FC<EraserPopoverProps> = ({ onClose }) => {
         left: `${anchorPos?.left ?? (typeof window !== 'undefined' ? window.innerWidth / 2 : 200)}px`,
         transform: `translateX(calc(-50% + ${shiftX}px))`,
         width: '210px',
+        maxWidth: 'calc(100vw - 24px)',
+        maxHeight: 'calc(100dvh - 96px - var(--wb-safe-top, 0px) - var(--wb-safe-bottom, 0px))',
+        overflowY: 'auto',
         padding: '10px',
         borderRadius: 'var(--wb-card-border-radius, 8px)',
         backgroundColor: 'var(--wb-acrylic-background)',
@@ -145,7 +139,7 @@ export const EraserPopover: React.FC<EraserPopoverProps> = ({ onClose }) => {
         display: 'flex',
         flexDirection: 'column',
         gap: '6px',
-        animation: 'wbPopoverFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
+        animation: 'wbPortalPopoverFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
       }}
       role="dialog"
       aria-label="Eraser Options"

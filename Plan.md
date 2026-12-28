@@ -1111,30 +1111,31 @@ This project operates on a **Single-Agent Architecture** governed by **GitHub Sp
 
 ---
 
-### Milestone 49: Responsive Design Across Phones, Tablets & Device Resolutions (Planned — After 48B)
+### Milestone 49: Responsive Design Across Phones, Tablets & Device Resolutions (APPROVED — Manual Device Check Recommended)
 > **Spec Kit:** `.specify/specs/049-responsive-devices-and-resolutions/`  
 > **Skills Gate:** `docs-guard`, `clean-code-guard`, `react-ui-guard`, `test-guard`, `vercel-react-best-practices`  
 > **Execution Order (Option A):** `48A` → `48B` → `49` → fresh post-milestone optimization audit.
 
-- [ ] **49.1 Viewport Foundations, Safe-Area Tokens & Shared Hook (`index.html`, `src/index.css`, `src/theme/tokens.ts`, `src/hooks/useViewport.ts`):**
+- [x] **49.1 Viewport Foundations, Safe-Area Tokens & Shared Hook (`index.html`, `src/index.css`, `src/theme/tokens.ts`, `src/hooks/useViewport.ts`):**
   - Add `viewport-fit=cover` + light/dark `theme-color` meta tags, `100dvh`, `--wb-safe-*` tokens, `.wb-hide-scrollbar`, and non-shifting keyframes (`wbMenuFadeIn`, `wbSheetSlideUp`, `wbPortalPopoverFadeIn`).
   - Create singleton `useViewport.ts` with pure `classifyViewport` (`phone < 640`, `tablet 640–1023`, `desktop >= 1024`, `isCompactHud < 1080`, `isShortViewport <= 500`, `isCoarsePointer`), `clampPopoverBox`, and granular `useViewportSelector` hooks.
-- [ ] **49.2 Collision-Free Whiteboard Shell (`TopBar.tsx`, `InkToolbar.tsx`, `PenPopover.tsx`, `EraserPopover.tsx`, `ZoomHUD.tsx`, `CreateFlyout.tsx`, `Toast.tsx`):**
+- [x] **49.2 Collision-Free Whiteboard Shell (`TopBar.tsx`, `InkToolbar.tsx`, `PenPopover.tsx`, `EraserPopover.tsx`, `ZoomHUD.tsx`, `CreateFlyout.tsx`, `Toast.tsx`):**
   - Phone `TopBar` `More (...)` overflow menu (`#wb-mobile-header-menu`), safe-area padding, clamped popovers, non-clipping `-8px` active tool lift in `InkToolbar`, popover `maxHeight` scroll on landscape phones, elevated `ZoomHUD` when `width < 1080` (top-right on landscape phones), `wbSheetSlideUp` bottom sheet for `CreateFlyout`, and clamped `Toast`.
-- [ ] **49.3 Responsive Gallery & PDF Page Picker Modal (`BoardGalleryHeader.tsx`, `BoardGallery.tsx`, `BoardCard.tsx`, `NewBoardCard.tsx`, `PdfPagePickerModal.tsx`):**
+- [x] **49.3 Responsive Gallery & PDF Page Picker Modal (`BoardGalleryHeader.tsx`, `BoardGallery.tsx`, `BoardCard.tsx`, `NewBoardCard.tsx`, `PdfPagePickerModal.tsx`):**
   - Two-row stacked gallery header on phones, responsive grid `minmax(min(260px, 100%), 1fr)`, touch-safe card menu (`!isCoarsePointer` guard on `onMouseLeave`), and phone bottom sheet with wrapping toolbar/footer in `PdfPagePickerModal` (keeping lazy `loadPdfJs()` intact).
-- [ ] **49.4 Canvas Sizing, `fitToScreen` Insets, Selection & Ruler (`CanvasViewport.tsx`, `GridBackground.tsx`, `canvasStore.ts`, `SelectionOverlay.tsx`, `RulerEngine.ts`):**
+- [x] **49.4 Canvas Sizing, `fitToScreen` Insets, Selection & Ruler (`CanvasViewport.tsx`, `GridBackground.tsx`, `canvasStore.ts`, `SelectionOverlay.tsx`, `RulerEngine.ts`):**
   - Switch `CanvasViewport` and `GridBackground` to `ResizeObserver` + `visualViewport`; add optional backwards-compatible `safeInsets` to `fitToScreen`.
   - Counter-scale `SelectionOverlay` handles and `#wb-selection-context-menu` via ref-driven `--wb-inv-scale` (zero pan/zoom re-renders) + viewport clamping; dynamically size initial ruler length on `< 1024px` (`Math.min(960, Math.max(280, Math.round(windowWidth - 48)))`).
-- [ ] **49.5 Quality Gates, Verification, Docs Sync & Push:**
-  - Run `clean-code-guard` + `react-ui-guard`, author `scratch/test_milestone49_responsive.js` (`test-guard`), verify Milestone 38–49 suites + `npm run build`, complete manual device matrix, update `Plan.md`, commit, and push. Queue fresh post-milestone optimization audit after 48A, 48B, and 49 land.
+- [x] **49.5 Quality Gates, Verification, Docs Sync & Push:**
+  - Run `clean-code-guard` + `react-ui-guard`, author `scratch/test_milestone49_responsive.js` (`test-guard`), verify Milestone 38–49 suites + `npm run build`, update `Plan.md`, commit, and push. Manual device matrix (`T017`) remains open for user check on real phone/tablet/DevTools viewports.
+  - **Verification:** M49 (`6/6`), M48B (`3/3`), M48A (`4/4`), M47 (`25/25`), M46 (`19/19`), M45, M42 (`27/27`), M41 (`50/50`), and M38 (`11/11`) all pass; `npm run build` exited `0` in `458ms` (`dist/assets/index-BJAyB9X0.js` `102.26 kB` / gzip `30.11 kB`, `0` warnings).
 
 ---
 
 ## 4. Session Resume Tracker
 > **Single-Agent Protocol:** Update these fields before concluding each milestone or session so work resumes cleanly in Gemini (`agy` CLI).
 
-- **Last Completed Sub-Task:** `Milestone 48B APPROVED & Shipped: Created lazy src/canvas/pdfLoader.ts (PDF_CMAP_URL + cached loadPdfJs()), migrated all 4 PDF.js call sites, converted pdfPreviewCache to 24-entry LRU with evictPdfPreview(), lazy-loaded BoardGallery/WhiteboardCanvas/PdfPagePickerModal, configured Vite 8 Rolldown chunk splitting (entry chunk 1,027.59 kB → 101.87 kB, -90.1%, 0 warnings), and added immutable /assets/* Cache-Control headers in vercel.json. All suites M38–M48B and npm run build passed.`
-- **Current Active Sub-Task:** `Ready to Execute Milestone 49 (Responsive Design Across Phones, Tablets & Device Resolutions), then run fresh post-milestone optimization audit.`
+- **Last Completed Sub-Task:** `Milestones 48A, 48B & 49 Shipped: M48A runtime optimization (4/4), M48B lazy PDF.js + bundle splitting + LRU cache + Vercel headers (entry 1,027.59 kB → 102.26 kB, 0 warnings, 3/3), and M49 responsive layout across phones/tablets/resolutions (6/6). All suites M38–M49 and npm run build passed (458ms).`
+- **Current Active Sub-Task:** `Ready for fresh post-milestone optimization audit + manual device verification (T017) across 360px/390px/844x390/768px/desktop.`
 - **Active Spec Kit Path:** `.specify/specs/049-responsive-devices-and-resolutions/tasks.md`
-- **Next Recommended Action:** *Read `Plan.md` and `.specify/memory/constitution.md`, then execute Milestone 49 following `.specify/specs/049-responsive-devices-and-resolutions/tasks.md`.*
+- **Next Recommended Action:** *Run fresh optimization & React performance audit across the app after Milestones 48A, 48B, and 49, and complete manual device matrix check (`T017`).*

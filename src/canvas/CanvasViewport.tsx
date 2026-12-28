@@ -57,6 +57,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
   const inking = useInkingStore();
   const { isDark } = useTheme();
   const viewportRef = useRef<HTMLDivElement>(null);
+  const transformWrapperRef = useRef<HTMLDivElement>(null);
 
   const [liveStroke, setLiveStroke] = useState<LiveStrokeState | null>(null);
   const [liveHighlighter, setLiveHighlighter] = useState<LiveHighlighterState | null>(null);
@@ -165,21 +166,43 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
   }, [inking.selectedTool]);
 
   const [viewportSize, setViewportSize] = useState({
-    width: typeof window !== 'undefined' ? window.innerWidth : 1920,
-    height: typeof window !== 'undefined' ? window.innerHeight : 1080,
+    width: typeof window !== 'undefined' ? (window.visualViewport?.width ?? window.innerWidth) : 1920,
+    height: typeof window !== 'undefined' ? (window.visualViewport?.height ?? window.innerHeight) : 1080,
   });
 
   useEffect(() => {
     function handleResize() {
-      if (viewportRef.current) {
-        const rect = viewportRef.current.getBoundingClientRect();
-        setViewportSize({ width: rect.width, height: rect.height });
-      }
+      const el = viewportRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const nextWidth = Math.round(rect.width);
+      const nextHeight = Math.round(rect.height);
+      setViewportSize((prev) =>
+        prev.width === nextWidth && prev.height === nextHeight
+          ? prev
+          : { width: nextWidth, height: nextHeight }
+      );
     }
     handleResize();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && viewportRef.current) {
+      observer = new ResizeObserver(handleResize);
+      observer.observe(viewportRef.current);
+    }
+    window.addEventListener('resize', handleResize, { passive: true });
+    window.visualViewport?.addEventListener('resize', handleResize, { passive: true });
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', handleResize);
+      window.visualViewport?.removeEventListener('resize', handleResize);
+    };
   }, []);
+
+  // Keep SelectionOverlay handles & context bar counter-scaled via CSS var (zero extra re-renders)
+  useEffect(() => {
+    const invScale = 1 / Math.min(2, Math.max(0.4, camera.scale));
+    transformWrapperRef.current?.style.setProperty('--wb-inv-scale', invScale.toFixed(4));
+  }, [camera.scale]);
 
   const visibleEntities = useVisibleEntities(camera, viewportSize);
 
@@ -1351,6 +1374,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
     >
       {/* Transform Wrapper for Canvas Objects & Inking Layers (Module 415906: transformWrapper) */}
       <div
+        ref={transformWrapperRef}
         id="transformWrapper"
         style={{
           position: 'absolute',

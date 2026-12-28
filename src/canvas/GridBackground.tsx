@@ -192,22 +192,41 @@ export const GridBackground: React.FC = memo(() => {
   // Mode-driven colors: pure white / deep slate with crisp high-contrast lines
   const colors = getGridColors(mode);
 
-  // Dynamic viewport tracking
+  const svgRef = React.useRef<SVGSVGElement>(null);
+
+  // Dynamic viewport tracking via ResizeObserver + visualViewport fallback
   const [viewportSize, setViewportSize] = useState({
-    width: typeof window !== 'undefined' ? window.innerWidth : 1920,
-    height: typeof window !== 'undefined' ? window.innerHeight : 1080,
+    width: typeof window !== 'undefined' ? (window.visualViewport?.width ?? window.innerWidth) : 1920,
+    height: typeof window !== 'undefined' ? (window.visualViewport?.height ?? window.innerHeight) : 1080,
   });
 
   useEffect(() => {
     function handleResize() {
-      setViewportSize({
-        width: window.innerWidth,
-        height: window.innerHeight,
-      });
+      const target = svgRef.current?.parentElement;
+      const rect = target?.getBoundingClientRect();
+      const nextWidth = Math.round(rect?.width || window.visualViewport?.width || window.innerWidth);
+      const nextHeight = Math.round(rect?.height || window.visualViewport?.height || window.innerHeight);
+      setViewportSize((prev) =>
+        prev.width === nextWidth && prev.height === nextHeight
+          ? prev
+          : { width: nextWidth, height: nextHeight }
+      );
     }
 
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    handleResize();
+    let observer: ResizeObserver | null = null;
+    const observeTarget = svgRef.current?.parentElement;
+    if (typeof ResizeObserver !== 'undefined' && observeTarget) {
+      observer = new ResizeObserver(handleResize);
+      observer.observe(observeTarget);
+    }
+    window.addEventListener('resize', handleResize, { passive: true });
+    window.visualViewport?.addEventListener('resize', handleResize, { passive: true });
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', handleResize);
+      window.visualViewport?.removeEventListener('resize', handleResize);
+    };
   }, []);
 
   // Determine effective pattern with threshold suppression (< 0.2 scale)
@@ -231,6 +250,7 @@ export const GridBackground: React.FC = memo(() => {
 
   return (
     <svg
+      ref={svgRef}
       className="canvasBackground"
       style={{
         position: 'absolute',

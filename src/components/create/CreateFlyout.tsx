@@ -15,6 +15,7 @@ import {
   ThumbLikeIcon,
   CheckmarkIcon,
 } from '../../assets/icons';
+import { useIsPhone, useIsShortViewport } from '../../hooks/useViewport';
 
 export const CreateFlyout: React.FC = () => {
   const isCreatePanelOpen = useCanvasSelector((s) => s.isCreatePanelOpen);
@@ -23,18 +24,9 @@ export const CreateFlyout: React.FC = () => {
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
 
-  // Milestone 29.4: Mobile responsive bottom sheet (<640px)
-  const [isMobile, setIsMobile] = React.useState(
-    typeof window !== 'undefined' ? window.innerWidth < 640 : false
-  );
-
-  React.useEffect(() => {
-    function handleResize() {
-      setIsMobile(window.innerWidth < 640);
-    }
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+  const isPhone = useIsPhone();
+  const isShortViewport = useIsShortViewport();
+  const isSheetMode = isPhone || isShortViewport;
 
   // Close on outside click
   useEffect(() => {
@@ -237,8 +229,8 @@ export const CreateFlyout: React.FC = () => {
 
   return (
     <>
-      {/* Mobile backdrop overlay */}
-      {isMobile && isCreatePanelOpen && (
+      {/* Mobile / landscape backdrop overlay */}
+      {isSheetMode && isCreatePanelOpen && (
         <div
           onClick={() => canvasStore.closeCreatePanel()}
           style={{
@@ -262,8 +254,8 @@ export const CreateFlyout: React.FC = () => {
         aria-expanded={isCreatePanelOpen}
         style={{
           position: 'fixed',
-          top: '64px',
-          left: '16px',
+          top: 'calc(var(--wb-header-height, 48px) + var(--wb-safe-top, 0px) + 12px)',
+          left: 'calc(16px + var(--wb-safe-left, 0px))',
           width: '44px',
           height: '44px',
           borderRadius: '50%',
@@ -307,12 +299,13 @@ export const CreateFlyout: React.FC = () => {
           aria-label="Create Panel Flyout"
           style={{
             position: 'fixed',
-            top: isMobile ? 'auto' : '64px',
-            bottom: isMobile ? '0' : 'auto',
-            left: isMobile ? '0' : '68px',
-            width: isMobile ? '100%' : '310px',
-            maxHeight: isMobile ? '70vh' : 'calc(100vh - 120px)',
-            borderRadius: isMobile ? '16px 16px 0 0' : 'var(--wb-ribbon-border-radius, 12px)',
+            top: isSheetMode ? 'auto' : 'calc(var(--wb-header-height, 48px) + var(--wb-safe-top, 0px) + 12px)',
+            bottom: isSheetMode ? '0' : 'auto',
+            left: isSheetMode ? '0' : 'calc(68px + var(--wb-safe-left, 0px))',
+            width: isSheetMode ? '100%' : '310px',
+            maxWidth: isSheetMode ? '100%' : 'calc(100vw - 84px - var(--wb-safe-left, 0px) - var(--wb-safe-right, 0px))',
+            maxHeight: isSheetMode ? '72dvh' : 'calc(100dvh - 140px - var(--wb-safe-top, 0px) - var(--wb-safe-bottom, 0px))',
+            borderRadius: isSheetMode ? '16px 16px 0 0' : 'var(--wb-ribbon-border-radius, 12px)',
             backgroundColor: 'var(--wb-acrylic-background)',
             backdropFilter: 'var(--wb-acrylic-backdrop-filter)',
             WebkitBackdropFilter: 'var(--wb-acrylic-backdrop-filter)',
@@ -321,11 +314,15 @@ export const CreateFlyout: React.FC = () => {
             color: 'var(--colorNeutralForeground1)',
             zIndex: 1030,
             overflowY: 'auto',
-            padding: '16px',
+            padding: isSheetMode
+              ? '16px calc(16px + var(--wb-safe-right, 0px)) calc(16px + var(--wb-safe-bottom, 0px)) calc(16px + var(--wb-safe-left, 0px))'
+              : '16px',
             display: 'flex',
             flexDirection: 'column',
             gap: '14px',
-            animation: 'wbPopoverFadeIn 0.18s cubic-bezier(0.1, 0.9, 0.2, 1)',
+            animation: isSheetMode
+              ? 'wbSheetSlideUp 0.2s cubic-bezier(0.1, 0.9, 0.2, 1)'
+              : 'wbMenuFadeIn 0.18s cubic-bezier(0.1, 0.9, 0.2, 1)',
             userSelect: 'none',
           }}
         >

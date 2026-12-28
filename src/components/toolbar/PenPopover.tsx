@@ -16,6 +16,7 @@ import type {
   PenArrowMode,
   ColorSwatch,
 } from '../../store/inkingStore';
+import { clampPopoverBox } from '../../hooks/useViewport';
 
 interface PenPopoverProps {
   tool: 'Pen1' | 'Pen2' | 'Pen3' | 'Pen4' | 'Pen5' | 'PenEffect' | 'Highlighter' | 'Laser';
@@ -49,12 +50,14 @@ export const PenPopover: React.FC<PenPopoverProps> = ({ tool, onClose }) => {
   useEffect(() => {
     updatePosition();
     window.addEventListener('resize', updatePosition);
+    window.visualViewport?.addEventListener('resize', updatePosition);
     const ribbonEl = document.getElementById('whiteboard-ink-toolbar');
     if (ribbonEl) {
       ribbonEl.addEventListener('scroll', updatePosition, { passive: true });
     }
     return () => {
       window.removeEventListener('resize', updatePosition);
+      window.visualViewport?.removeEventListener('resize', updatePosition);
       if (ribbonEl) {
         ribbonEl.removeEventListener('scroll', updatePosition);
       }
@@ -64,19 +67,7 @@ export const PenPopover: React.FC<PenPopoverProps> = ({ tool, onClose }) => {
   useEffect(() => {
     if (!popoverRef.current || !anchorPos) return;
     const popoverWidth = popoverRef.current.offsetWidth || (isLaser ? 240 : 286);
-    const halfW = popoverWidth / 2;
-    const margin = 12;
-
-    const currentLeft = anchorPos.left - halfW;
-    const currentRight = anchorPos.left + halfW;
-
-    let shift = 0;
-    if (currentLeft < margin) {
-      shift = margin - currentLeft;
-    } else if (currentRight > window.innerWidth - margin) {
-      shift = window.innerWidth - margin - currentRight;
-    }
-    setShiftX(shift);
+    setShiftX(clampPopoverBox(anchorPos.left, popoverWidth, window.innerWidth, 12));
   }, [anchorPos, isLaser]);
 
   const currentPenState = isPen ? state.pens[tool as PenSlot] : null;
@@ -174,6 +165,9 @@ export const PenPopover: React.FC<PenPopoverProps> = ({ tool, onClose }) => {
         left: `${anchorPos?.left ?? (typeof window !== 'undefined' ? window.innerWidth / 2 : 200)}px`,
         transform: `translateX(calc(-50% + ${shiftX}px))`,
         width: isLaser ? '240px' : '286px',
+        maxWidth: 'calc(100vw - 24px)',
+        maxHeight: 'calc(100dvh - 96px - var(--wb-safe-top, 0px) - var(--wb-safe-bottom, 0px))',
+        overflowY: 'auto',
         padding: '14px',
         borderRadius: 'var(--wb-card-border-radius, 8px)',
         backgroundColor: 'var(--wb-acrylic-background)',
@@ -187,7 +181,7 @@ export const PenPopover: React.FC<PenPopoverProps> = ({ tool, onClose }) => {
         display: 'flex',
         flexDirection: 'column',
         gap: '12px',
-        animation: 'wbPopoverFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
+        animation: 'wbPortalPopoverFadeIn 0.15s cubic-bezier(0.1, 0.9, 0.2, 1)',
       }}
       role="dialog"
       aria-label={`${tool} Settings`}

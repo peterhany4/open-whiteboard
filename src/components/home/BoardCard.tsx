@@ -13,6 +13,7 @@ import {
   CheckmarkIcon,
 } from '../../assets/icons';
 import { ExportEngine } from '../../tools/ExportEngine';
+import { useIsPhone, useIsCoarsePointer } from '../../hooks/useViewport';
 
 interface BoardCardProps {
   board: BoardSummary;
@@ -20,6 +21,8 @@ interface BoardCardProps {
 
 export const BoardCard: React.FC<BoardCardProps> = ({ board }) => {
   const { mode } = useTheme();
+  const isPhone = useIsPhone();
+  const isCoarsePointer = useIsCoarsePointer();
   const [isHovered, setIsHovered] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isRenaming, setIsRenaming] = useState(false);
@@ -116,12 +119,12 @@ export const BoardCard: React.FC<BoardCardProps> = ({ board }) => {
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => {
         setIsHovered(false);
-        if (!isRenaming) setIsMenuOpen(false);
+        if (!isRenaming && !isCoarsePointer) setIsMenuOpen(false);
       }}
       style={{
         display: 'flex',
         flexDirection: 'column',
-        height: '240px',
+        height: isPhone ? '210px' : '240px',
         borderRadius: '10px',
         overflow: 'hidden',
         userSelect: 'none',
@@ -147,7 +150,7 @@ export const BoardCard: React.FC<BoardCardProps> = ({ board }) => {
         title={`Open "${board.title}"`}
         style={{
           width: '100%',
-          height: '158px',
+          height: isPhone ? '132px' : '158px',
           backgroundColor: mode === 'Dark' ? '#1F1F1F' : '#FFFFFF',
           cursor: 'pointer',
           position: 'relative',
@@ -338,6 +341,7 @@ export const BoardCard: React.FC<BoardCardProps> = ({ board }) => {
                 bottom: '38px',
                 right: 0,
                 width: '180px',
+                maxWidth: 'calc(100vw - 24px)',
                 backgroundColor: 'var(--colorNeutralBackground1, #FFFFFF)',
                 border: '1px solid var(--colorNeutralStroke1, rgba(0, 0, 0, 0.12))',
                 borderRadius: '8px',

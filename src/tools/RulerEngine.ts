@@ -27,6 +27,13 @@ export interface RulerState {
   snapWidth: number; // 30px magnetic threshold
 }
 
+export function getInitialRulerLength(viewportWidth: number): number {
+  if (!Number.isFinite(viewportWidth) || viewportWidth >= 1024) {
+    return 960;
+  }
+  return Math.min(960, Math.max(280, Math.round(viewportWidth - 48)));
+}
+
 class RulerEngine {
   private state: RulerState = {
     isActive: false,
@@ -81,8 +88,16 @@ class RulerEngine {
   ) {
     const nextActive = !this.state.isActive;
     this.state.isActive = nextActive;
-    if (nextActive && camera) {
-      this.centerOnCamera(camera, windowWidth, windowHeight);
+    if (nextActive) {
+      const resolvedWidth =
+        windowWidth ??
+        (typeof window !== 'undefined'
+          ? window.visualViewport?.width ?? window.innerWidth
+          : 1200);
+      this.state.length = getInitialRulerLength(resolvedWidth);
+      if (camera) {
+        this.centerOnCamera(camera, resolvedWidth, windowHeight);
+      }
     }
     inkingStore.setRulerActive(this.state.isActive);
     this.notify();

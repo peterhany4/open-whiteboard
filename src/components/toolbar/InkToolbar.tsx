@@ -22,6 +22,7 @@ import { PenPopover } from './PenPopover';
 import { EraserPopover } from './EraserPopover';
 import { rulerEngine } from '../../tools/RulerEngine';
 import { canvasStore } from '../../store/canvasStore';
+import { useIsShortViewport } from '../../hooks/useViewport';
 
 export const InkToolbar: React.FC = () => {
   const state = useInkingStore();
@@ -36,6 +37,7 @@ export const InkToolbar: React.FC = () => {
   } = state;
 
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const isShortViewport = useIsShortViewport();
 
   // Milestone 29.3: Horizontal scroll & edge fade indicators
   const [canScrollLeft, setCanScrollLeft] = React.useState(false);
@@ -115,26 +117,15 @@ export const InkToolbar: React.FC = () => {
         </defs>
       </svg>
 
-      {/* Floating Ink Ribbon Bar */}
-      <nav
-        id="whiteboard-ink-toolbar"
-        ref={toolbarRef}
-        aria-label="Inking Ribbon"
+      {/* Floating Ink Ribbon Bar (wrapper owns acrylic pill; inner track provides 12px lift headroom) */}
+      <div
         style={{
           position: 'fixed',
-          bottom: '20px',
+          bottom: `calc(${isShortViewport ? 8 : 16}px + var(--wb-safe-bottom, 0px))`,
           left: '50%',
           transform: 'translateX(-50%)',
-          maxWidth: 'calc(100vw - 24px)',
-          overflowX: 'auto',
-          overflowY: 'hidden',
-          scrollbarWidth: 'none',
-          WebkitOverflowScrolling: 'touch',
+          maxWidth: 'calc(100vw - 24px - var(--wb-safe-left, 0px) - var(--wb-safe-right, 0px))',
           height: 'var(--wb-ribbon-height, 52px)',
-          padding: '0 8px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '4px',
           borderRadius: 'var(--wb-ribbon-border-radius, 12px)',
           backgroundColor: 'var(--wb-acrylic-background)',
           backdropFilter: 'var(--wb-acrylic-backdrop-filter)',
@@ -143,6 +134,25 @@ export const InkToolbar: React.FC = () => {
           boxShadow: 'var(--wb-acrylic-shadow)',
           zIndex: 1000,
           userSelect: 'none',
+          overflow: 'visible',
+        }}
+      >
+      <nav
+        id="whiteboard-ink-toolbar"
+        ref={toolbarRef}
+        className="wb-hide-scrollbar"
+        aria-label="Inking Ribbon"
+        style={{
+          maxWidth: '100%',
+          overflowX: 'auto',
+          overflowY: 'hidden',
+          WebkitOverflowScrolling: 'touch',
+          height: 'calc(var(--wb-ribbon-height, 52px) + 12px)',
+          marginTop: '-12px',
+          padding: '12px 8px 0 8px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '4px',
           maskImage:
             canScrollLeft && canScrollRight
               ? 'linear-gradient(to right, transparent, black 16px, black calc(100% - 16px), transparent)'
@@ -651,6 +661,7 @@ export const InkToolbar: React.FC = () => {
           <LassoIcon size={24} />
         </button>
       </nav>
+      </div>
     </>
   );
 };

@@ -25,6 +25,7 @@ import {
   CheckmarkIcon,
   LockIcon,
 } from '../../assets/icons';
+import { useIsPhone } from '../../hooks/useViewport';
 
 export interface PdfPickerModalProps {
   file: File | null;
@@ -39,6 +40,7 @@ interface PagePreview {
 }
 
 export const PdfPagePickerModal: React.FC<PdfPickerModalProps> = ({ file, onClose }) => {
+  const isPhone = useIsPhone();
   const [loading, setLoading] = useState(true);
   const [loadingProgress, setLoadingProgress] = useState('');
   const [pages, setPages] = useState<PagePreview[]>([]);
@@ -348,10 +350,10 @@ export const PdfPagePickerModal: React.FC<PdfPickerModalProps> = ({ file, onClos
         WebkitBackdropFilter: 'blur(8px)',
         zIndex: 2000,
         display: 'flex',
-        alignItems: 'center',
+        alignItems: isPhone ? 'flex-end' : 'center',
         justifyContent: 'center',
-        padding: '24px',
-        animation: 'wbFadeIn 0.15s ease',
+        padding: isPhone ? '0' : '24px',
+        animation: 'wbPortalPopoverFadeIn 0.15s ease',
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget && !isInserting) {
@@ -363,17 +365,19 @@ export const PdfPagePickerModal: React.FC<PdfPickerModalProps> = ({ file, onClos
         id="wb-pdf-picker-modal"
         style={{
           width: '100%',
-          maxWidth: '820px',
-          maxHeight: '90vh',
+          maxWidth: isPhone ? '100%' : '820px',
+          maxHeight: isPhone ? '94dvh' : '90dvh',
           display: 'flex',
           flexDirection: 'column',
           backgroundColor: 'var(--colorNeutralBackground1, #FFFFFF)',
           color: 'var(--colorNeutralForeground1, #1F1F1F)',
-          borderRadius: '12px',
+          borderRadius: isPhone ? '16px 16px 0 0' : '12px',
           boxShadow: '0 20px 48px rgba(0, 0, 0, 0.28)',
           border: '1px solid var(--colorNeutralStroke1, rgba(0, 0, 0, 0.12))',
           overflow: 'hidden',
-          animation: 'wbPopoverFadeIn 0.2s cubic-bezier(0.1, 0.9, 0.2, 1)',
+          animation: isPhone
+            ? 'wbSheetSlideUp 0.2s cubic-bezier(0.1, 0.9, 0.2, 1)'
+            : 'wbMenuFadeIn 0.2s cubic-bezier(0.1, 0.9, 0.2, 1)',
         }}
       >
         {/* Header */}
@@ -423,10 +427,12 @@ export const PdfPagePickerModal: React.FC<PdfPickerModalProps> = ({ file, onClos
         {!loading && pages.length > 0 && (
           <div
             style={{
-              padding: '10px 20px',
+              padding: isPhone ? '10px 14px' : '10px 20px',
               display: 'flex',
+              flexWrap: 'wrap',
               alignItems: 'center',
               justifyContent: 'space-between',
+              gap: '10px',
               backgroundColor: 'var(--colorNeutralBackground2, #F5F5F5)',
               borderBottom: '1px solid var(--colorNeutralStroke1, rgba(0, 0, 0, 0.08))',
               fontSize: '12px',
@@ -466,7 +472,7 @@ export const PdfPagePickerModal: React.FC<PdfPickerModalProps> = ({ file, onClos
               </span>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: isPhone ? '10px' : '16px' }}>
               {/* Layout options */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <span style={{ color: 'var(--colorNeutralForeground3, #616161)' }}>Arrangement:</span>
@@ -521,9 +527,8 @@ export const PdfPagePickerModal: React.FC<PdfPickerModalProps> = ({ file, onClos
           style={{
             flex: 1,
             overflowY: 'auto',
-            padding: '20px',
-            minHeight: '260px',
-            maxHeight: '480px',
+            padding: isPhone ? '14px' : '20px',
+            minHeight: 0,
           }}
         >
           {loading ? (
@@ -554,8 +559,10 @@ export const PdfPagePickerModal: React.FC<PdfPickerModalProps> = ({ file, onClos
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
-                gap: '16px',
+                gridTemplateColumns: isPhone
+                  ? 'repeat(auto-fill, minmax(min(130px, 42vw), 1fr))'
+                  : 'repeat(auto-fill, minmax(160px, 1fr))',
+                gap: isPhone ? '12px' : '16px',
               }}
             >
               {pages.map((p) => {
@@ -649,17 +656,23 @@ export const PdfPagePickerModal: React.FC<PdfPickerModalProps> = ({ file, onClos
         {/* Footer */}
         <div
           style={{
-            padding: '14px 20px',
+            padding: isPhone
+              ? '12px 14px calc(12px + var(--wb-safe-bottom, 0px)) 14px'
+              : '14px 20px',
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
-            justifyContent: 'space-between',
+            justifyContent: isPhone ? 'flex-end' : 'space-between',
+            gap: '10px',
             borderTop: '1px solid var(--colorNeutralStroke1, rgba(0, 0, 0, 0.08))',
             backgroundColor: 'var(--colorNeutralBackground2, #FBFBFB)',
           }}
         >
-          <div style={{ fontSize: '11px', color: 'var(--colorNeutralForeground3, #616161)' }}>
-            Selected pages will be rasterized at 2x crisp DPI for fluid zoom and inking.
-          </div>
+          {!isPhone && (
+            <div style={{ fontSize: '11px', color: 'var(--colorNeutralForeground3, #616161)' }}>
+              Selected pages will be rasterized at 2x crisp DPI for fluid zoom and inking.
+            </div>
+          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <button
               onClick={onClose}

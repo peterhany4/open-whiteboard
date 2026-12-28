@@ -14,13 +14,16 @@ export const Toast: React.FC = () => {
       aria-live="polite"
       style={{
         position: 'fixed',
-        top: '64px',
+        top: 'calc(var(--wb-header-height, 48px) + var(--wb-safe-top, 0px) + 12px)',
         left: '50%',
         transform: 'translateX(-50%)',
+        maxWidth: 'calc(100vw - 24px - var(--wb-safe-left, 0px) - var(--wb-safe-right, 0px))',
         zIndex: 2000,
         display: 'flex',
         alignItems: 'center',
-        gap: '12px',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        gap: '10px',
         padding: '6px 12px 6px 16px',
         borderRadius: '24px',
         backgroundColor: 'var(--wb-acrylic-background)',

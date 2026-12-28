@@ -232,7 +232,11 @@ export const canvasStore = {
     canvasStore.setZoom(DEFAULT_SCALE, centerScreenPt, viewportRect);
   },
 
-  fitToScreen: (targetBounds?: AABB | null, viewportSize?: { width: number; height: number }) => {
+  fitToScreen: (
+    targetBounds?: AABB | null,
+    viewportSize?: { width: number; height: number },
+    safeInsets?: { top: number; right: number; bottom: number; left: number }
+  ) => {
     const vpWidth = viewportSize?.width ?? (typeof window !== 'undefined' ? window.innerWidth : 1920);
     const vpHeight = viewportSize?.height ?? (typeof window !== 'undefined' ? window.innerHeight : 1080);
 
@@ -249,17 +253,28 @@ export const canvasStore = {
       return;
     }
 
-    // Module 8854 line 5 framing formula: center bounds with padding margin
-    const availableWidth = vpWidth * 0.85;
-    const availableHeight = vpHeight * 0.85;
+    const insetTop = safeInsets?.top ?? 0;
+    const insetRight = safeInsets?.right ?? 0;
+    const insetBottom = safeInsets?.bottom ?? 0;
+    const insetLeft = safeInsets?.left ?? 0;
+
+    const usableWidth = Math.max(120, vpWidth - insetLeft - insetRight);
+    const usableHeight = Math.max(120, vpHeight - insetTop - insetBottom);
+
+    // Module 8854 line 5 framing formula: center bounds inside unobstructed region with padding margin
+    const availableWidth = usableWidth * 0.85;
+    const availableHeight = usableHeight * 0.85;
     const targetScale = Math.min(1.0, Math.min(availableWidth / boundsWidth, availableHeight / boundsHeight));
     const clampedScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, targetScale));
 
     const centerX = (targetBounds.minX + targetBounds.maxX) / 2;
     const centerY = (targetBounds.minY + targetBounds.maxY) / 2;
 
-    const newPositionX = vpWidth / 2 - centerX * clampedScale;
-    const newPositionY = vpHeight / 2 - centerY * clampedScale;
+    const screenCenterX = insetLeft + usableWidth / 2;
+    const screenCenterY = insetTop + usableHeight / 2;
+
+    const newPositionX = screenCenterX - centerX * clampedScale;
+    const newPositionY = screenCenterY - centerY * clampedScale;
 
     canvasStore.setCamera({
       scale: parseFloat(clampedScale.toFixed(4)),

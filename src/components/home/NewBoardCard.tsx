@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { boardStore } from '../../store/boardStore';
 import { useTheme } from '../../theme';
+import { useIsPhone } from '../../hooks/useViewport';
 
 export const NewBoardCard: React.FC = () => {
   const { mode } = useTheme();
+  const isPhone = useIsPhone();
   const [isHovered, setIsHovered] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
 
@@ -36,7 +38,7 @@ export const NewBoardCard: React.FC = () => {
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        height: '240px',
+        height: isPhone ? '210px' : '240px',
         borderRadius: '10px',
         cursor: 'pointer',
         userSelect: 'none',

@@ -232,6 +232,8 @@ export function getThemeCssVariables(mode: ThemeMode) {
     '--wb-menu-hover': isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
 
     // Layout
+    '--wb-header-height': layoutTokens.headerHeight,
+    '--wb-ribbon-height': layoutTokens.ribbonHeight,
     '--wb-ribbon-border-radius': layoutTokens.ribbonBorderRadius,
     '--wb-ribbon-button-radius': layoutTokens.ribbonButtonRadius,
     '--wb-card-border-radius': layoutTokens.cardBorderRadius,

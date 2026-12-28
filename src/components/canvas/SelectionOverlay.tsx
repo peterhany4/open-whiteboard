@@ -26,6 +26,7 @@ import { lassoTool } from '../../tools/LassoTool';
 import type { LiveLassoState } from '../../tools/LassoTool';
 import { DeleteIcon, LockIcon, UnlockIcon, CopyIcon } from '../../assets/icons';
 import { copySelectedToClipboard } from '../../tools/clipboard';
+import { getViewportSnapshot } from '../../hooks/useViewport';
 
 // 15 Standard Fluent Inking / Object Swatches (Module 434554)
 const FLUENT_PALETTE = [
@@ -658,6 +659,24 @@ export const SelectionOverlay: React.FC = () => {
       selectedEntities[0].id === editingEntityId
   );
 
+  // Clamp floating context menu inside the visible screen viewport so edge-selected
+  // entities on phones keep Delete/Lock/Copy reachable at any zoom level.
+  const vp = getViewportSnapshot();
+  const safeScale = Math.max(0.05, camera.scale);
+  const clampedInvScale = 1 / Math.min(2, Math.max(0.4, camera.scale));
+  const menuHalfVisualWidth = 148 * clampedInvScale * safeScale;
+  const rawMenuScreenX = camera.positionX + (boxX + boxW / 2) * safeScale;
+  const minMenuScreenX = 12 + menuHalfVisualWidth;
+  const maxMenuScreenX = Math.max(minMenuScreenX, vp.width - 12 - menuHalfVisualWidth);
+  const clampedMenuScreenX = Math.min(maxMenuScreenX, Math.max(minMenuScreenX, rawMenuScreenX));
+  const menuWorldX = (clampedMenuScreenX - camera.positionX) / safeScale;
+
+  const rawMenuScreenY = camera.positionY + (boxY - 48) * safeScale;
+  const minMenuScreenY = 56;
+  const maxMenuScreenY = Math.max(minMenuScreenY, vp.height - 84);
+  const clampedMenuScreenY = Math.min(maxMenuScreenY, Math.max(minMenuScreenY, rawMenuScreenY));
+  const menuWorldY = (clampedMenuScreenY - camera.positionY) / safeScale;
+
   return (
     <>
       {/* 1. Live Freeform Polygonal Lasso SVG Preview */}
@@ -782,6 +801,8 @@ export const SelectionOverlay: React.FC = () => {
                   border: '1.5px solid #0078D4',
                   boxShadow: '0 1px 4px rgba(0,0,0,0.25)',
                   cursor: 'grab',
+                  transform: 'scale(var(--wb-inv-scale, 1))',
+                  transformOrigin: 'center center',
                 }}
               />
             </div>
@@ -804,6 +825,7 @@ export const SelectionOverlay: React.FC = () => {
                   borderRadius: '2px',
                   boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
                   cursor: 'nwse-resize',
+                  transform: 'scale(var(--wb-inv-scale, 1))',
                 }}
               />
               {/* N */}
@@ -820,6 +842,7 @@ export const SelectionOverlay: React.FC = () => {
                   borderRadius: '2px',
                   boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
                   cursor: 'ns-resize',
+                  transform: 'scale(var(--wb-inv-scale, 1))',
                 }}
               />
               {/* NE */}
@@ -836,6 +859,7 @@ export const SelectionOverlay: React.FC = () => {
                   borderRadius: '2px',
                   boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
                   cursor: 'nesw-resize',
+                  transform: 'scale(var(--wb-inv-scale, 1))',
                 }}
               />
               {/* E */}
@@ -852,6 +876,7 @@ export const SelectionOverlay: React.FC = () => {
                   borderRadius: '2px',
                   boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
                   cursor: 'ew-resize',
+                  transform: 'scale(var(--wb-inv-scale, 1))',
                 }}
               />
               {/* SE */}
@@ -868,6 +893,7 @@ export const SelectionOverlay: React.FC = () => {
                   borderRadius: '2px',
                   boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
                   cursor: 'nwse-resize',
+                  transform: 'scale(var(--wb-inv-scale, 1))',
                 }}
               />
               {/* S */}
@@ -884,6 +910,7 @@ export const SelectionOverlay: React.FC = () => {
                   borderRadius: '2px',
                   boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
                   cursor: 'ns-resize',
+                  transform: 'scale(var(--wb-inv-scale, 1))',
                 }}
               />
               {/* SW */}
@@ -900,6 +927,7 @@ export const SelectionOverlay: React.FC = () => {
                   borderRadius: '2px',
                   boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
                   cursor: 'nesw-resize',
+                  transform: 'scale(var(--wb-inv-scale, 1))',
                 }}
               />
               {/* W */}
@@ -916,6 +944,7 @@ export const SelectionOverlay: React.FC = () => {
                   borderRadius: '2px',
                   boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
                   cursor: 'ew-resize',
+                  transform: 'scale(var(--wb-inv-scale, 1))',
                 }}
               />
             </>
@@ -928,9 +957,10 @@ export const SelectionOverlay: React.FC = () => {
             onPointerDown={(e) => e.stopPropagation()}
             style={{
               position: 'absolute',
-              left: `${boxX + boxW / 2}px`,
-              top: `${boxY - 48}px`,
-              transform: 'translateX(-50%)',
+              left: `${menuWorldX}px`,
+              top: `${menuWorldY}px`,
+              transform: 'translateX(-50%) scale(var(--wb-inv-scale, 1))',
+              transformOrigin: 'center bottom',
               display: 'flex',
               alignItems: 'center',
               gap: '4px',
