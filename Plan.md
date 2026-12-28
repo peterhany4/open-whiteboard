@@ -1075,18 +1075,44 @@ This project operates on a **Single-Agent Architecture** governed by **GitHub Sp
 
 ---
 
-### Milestone 48: Post-Feature React & Bundle Optimization Pass (Planned — Upcoming)
-> **Skills Gate:** `vercel-react-best-practices`, `vercel-optimize` (`~\.agents\skills\`)
-- [ ] **48.1 Audit & Optimize React Re-Renders, Code Splitting & Web Deployment:**
-  - Run `vercel-react-best-practices` audit across `CanvasViewport`, `CanvasEntities`, `PDFDocumentWidget`, `BoardGallery`, and Zustand/external stores to eliminate unnecessary re-renders and async waterfalls.
-  - Address Vite's `>500 kB` main chunk warning via dynamic imports / `manualChunks` (`pdfjs-dist`, `BoardGallery`, export engine) and audit `vercel.json` / static asset caching via `vercel-optimize`.
+### Milestone 48A: Runtime Re-Renders, Drag Snapshots & Memoization (Planned — Next)
+> **Spec Kit:** `.specify/specs/048a-runtime-rerender-optimization/`  
+> **Skills Gate:** `vercel-react-best-practices`, `react-ui-guard`, `clean-code-guard`, `test-guard`, `docs-guard`
+
+- [ ] **48A.1 Hot-Path Rendering & Drag Snapshots (`src/canvas/entitySnapshot.ts`, `SelectionOverlay.tsx`, `PDFDocumentWidget.tsx`, `CanvasViewport.tsx`, `sceneStore.ts`, `CanvasEntities.tsx`):**
+  - Replace all 5 `JSON.parse(JSON.stringify(...))` drag snapshots with `cloneEntitySnapshot` (sharing immutable `pdfData`/`src` strings by reference).
+  - Remove `hoverPoint` / `isHoveringCanvas` `useState` from `CanvasViewport.tsx` and drive the hover cursor via DOM refs / `requestAnimationFrame` (skipping non-inking tools).
+  - Memoize `useVisibleEntities` in `sceneStore.ts`, partitioning/sorting in `CanvasEntities.tsx`, and stroke path generation in `RenderStroke`.
+- [ ] **48A.2 Granular Store Selectors (`boardStore.ts`, `inkingStore.ts`, `selectionStore.ts`, shell & canvas widgets):**
+  - Add `useBoardSelector`, `useInkingSelector`, `useIsEntitySelected`, and `useIsEntityEditing`.
+  - Migrate `App.tsx`, `BoardGallery.tsx`, `TopBar.tsx`, `CreateFlyout.tsx`, `ZoomHUD.tsx`, `PdfPagePickerModal.tsx`, and all canvas entity widgets off whole-store subscriptions (`useCanvasSelector` already exists with 0 callers).
+- [ ] **48A.3 Quality Gates, Verification, Docs Sync & Push:**
+  - Run `clean-code-guard` + `react-ui-guard`, author `scratch/test_milestone48a_runtime_opt.js` (`test-guard`), verify Milestone 38–48A suites + `npm run build`, update `Plan.md`, commit, and push.
+
+---
+
+### Milestone 48B: Bundle Splitting, Lazy PDF.js, Preview Cache & Vercel Headers (Planned — After 48A)
+> **Spec Kit:** `.specify/specs/048b-bundle-splitting-vercel-cache/`  
+> **Skills Gate:** `vercel-react-best-practices`, `vercel-optimize` (platform/static rules), `clean-code-guard`, `react-ui-guard`, `test-guard`, `docs-guard`  
+> **Baseline:** `dist/assets/index-D1LaR45U.js` = `1,001.5 kB` (`~292.3 kB` gzip); `pdf.worker.min` = `1,234.7 kB`; `[INEFFECTIVE_DYNAMIC_IMPORT]` warning present.
+
+- [ ] **48B.1 Lazy PDF.js Loader & LRU Preview Cache (`src/canvas/pdfLoader.ts`, `CanvasViewport.tsx`, `PDFDocumentWidget.tsx`, `PdfPagePickerModal.tsx`, `ExportEngine.ts`):**
+  - Create `src/canvas/pdfLoader.ts` (`loadPdfJs()`, centralized `PDF_CMAP_URL = 'https://unpkg.com/pdfjs-dist@6.4.299/cmaps/'` — avoiding copying 169 CJK files / ~1.11 MB into builds).
+  - Migrate all static `pdfjs-dist` imports to `import type` + `await loadPdfJs()`, eliminating `[INEFFECTIVE_DYNAMIC_IMPORT]`.
+  - Convert `pdfPreviewCache` in `ExportEngine.ts` to a 24-entry LRU cache and export `evictPdfPreview(docId)`.
+- [ ] **48B.2 Code Splitting & Vercel Static Caching (`App.tsx`, `CanvasViewport.tsx`, `vite.config.ts`, `vercel.json`):**
+  - Lazy-load `PdfPagePickerModal` and `WhiteboardCanvas`/`BoardGallery` via `React.lazy` + `Suspense`.
+  - Configure Vite 8 chunk splitting so main entry chunk is `< 500 kB`.
+  - Add `Cache-Control: public, max-age=31536000, immutable` for `/assets/(.*)` in `vercel.json`.
+- [ ] **48B.3 Quality Gates, Verification, Docs Sync & Push:**
+  - Run `clean-code-guard` + `react-ui-guard`, author `scratch/test_milestone48b_bundle_cache.js` (`test-guard`), verify all suites + `npm run build` with before/after chunk sizes, update `Plan.md`, commit, and push.
 
 ---
 
 ## 4. Session Resume Tracker
 > **Single-Agent Protocol:** Update these fields before concluding each milestone or session so work resumes cleanly in Gemini (`agy` CLI).
 
-- **Last Completed Sub-Task:** `Constitution v2.0.0 & Single-Agent Protocol Migration (plus Milestone 47 Approved): Retired DeepSeek/OpenCode dual-agent split; consolidated all roles and quality gates (docs-guard, clean-code-guard, react-ui-guard, test-guard, vercel-react-best-practices, vercel-optimize) under Gemini (agy CLI); copied react-ui-guard to ~\.agents\skills\.`
-- **Current Active Sub-Task:** `Ready for Milestone 48 (React & Bundle Optimization Pass).`
-- **Active Spec Kit Path:** `.specify/specs/047-precision-zoom-and-live-thumbnails/tasks.md`
-- **Next Recommended Action:** *Plan and execute Milestone 48 (Post-Feature React & Bundle Optimization Pass) using `vercel-react-best-practices`, `vercel-optimize`, and `react-ui-guard`.*
+- **Last Completed Sub-Task:** `Milestone 48A & 48B Planned & Documented (after Constitution v2.0.0 & Milestone 47 Approved): Verified runtime bottlenecks (CanvasViewport setHoverPoint re-renders, base64 JSON deep-clones, coarse store subscriptions, unmemoized CanvasEntities/RenderStroke) and bundle baseline (1,001.5 kB main chunk, static pdfjs-dist imports, unbounded pdfPreviewCache, missing vercel.json immutable headers).`
+- **Current Active Sub-Task:** `Ready to Execute Milestone 48A (then Milestone 48B).`
+- **Active Spec Kit Path:** `.specify/specs/048a-runtime-rerender-optimization/tasks.md`
+- **Next Recommended Action:** *Read `Plan.md` and `.specify/memory/constitution.md`, then execute Milestone 48A following `.specify/specs/048a-runtime-rerender-optimization/tasks.md`.*
