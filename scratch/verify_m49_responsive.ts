@@ -5,6 +5,12 @@ import {
   clampPopoverBox,
 } from '../src/hooks/useViewport';
 import { getInitialRulerLength } from '../src/tools/RulerEngine';
+import {
+  GRID_DIMENSIONS,
+  calculateGridDimensions,
+  calculateGridTransform,
+} from '../src/canvas/grid';
+import type { GridPatternType } from '../src/canvas/grid';
 import { canvasStore } from '../src/store/canvasStore';
 
 function readText(relPath: string): string {
@@ -124,6 +130,46 @@ function test_ruler_initial_length_adapts_for_narrow_viewports() {
   assert.equal(getInitialRulerLength(300), 280);
 }
 
+function test_grid_covers_full_viewport_across_monitors_and_zooms() {
+  const patterns: GridPatternType[] = ['WideRule', 'Dot', 'Graph', 'SlantedCubic'];
+  const monitors = [
+    { width: 1920, height: 1080 },
+    { width: 2560, height: 1440 },
+    { width: 3840, height: 2160 },
+  ];
+  const cameras = [
+    { scale: 0.2, positionX: 0, positionY: 0 },
+    { scale: 0.75, positionX: 123.45, positionY: -67.89 },
+    { scale: 0.8, positionX: -500, positionY: -300 },
+    { scale: 1.0, positionX: 200, positionY: 150 },
+    { scale: 2.5, positionX: -1200, positionY: 600 },
+  ];
+
+  for (const pattern of patterns) {
+    const dims = GRID_DIMENSIONS[pattern];
+    for (const vp of monitors) {
+      for (const cam of cameras) {
+        const transform = calculateGridTransform(cam, dims, true);
+        const match = transform.match(/translate3d\((-?[\d.]+)px,\s*(-?[\d.]+)px,\s*0\)/);
+        assert.ok(match, `unexpected transform format: ${transform}`);
+        const offsetX = Number.parseFloat(match[1]);
+        const offsetY = Number.parseFloat(match[2]);
+        const size = calculateGridDimensions(vp.width, vp.height, cam.scale, dims);
+
+        const worldLeft = -cam.positionX / cam.scale;
+        const worldTop = -cam.positionY / cam.scale;
+        const worldRight = (vp.width - cam.positionX) / cam.scale;
+        const worldBottom = (vp.height - cam.positionY) / cam.scale;
+
+        assert.ok(offsetX <= worldLeft + 0.05, `${pattern} left gap at ${vp.width}x${vp.height} scale=${cam.scale}`);
+        assert.ok(offsetY <= worldTop + 0.05, `${pattern} top gap at ${vp.width}x${vp.height} scale=${cam.scale}`);
+        assert.ok(offsetX + size.width >= worldRight - 0.05, `${pattern} right gap at ${vp.width}x${vp.height} scale=${cam.scale}`);
+        assert.ok(offsetY + size.height >= worldBottom - 0.05, `${pattern} bottom gap at ${vp.width}x${vp.height} scale=${cam.scale}`);
+      }
+    }
+  }
+}
+
 function test_responsive_source_contracts() {
   const html = readText('index.html');
   assert.ok(html.includes('viewport-fit=cover'), 'index.html must include viewport-fit=cover');
@@ -150,7 +196,14 @@ function test_responsive_source_contracts() {
   }
 
   assert.ok(readText('src/canvas/CanvasViewport.tsx').includes('ResizeObserver'));
-  assert.ok(readText('src/canvas/GridBackground.tsx').includes('ResizeObserver'));
+  assert.ok(
+    readText('src/canvas/CanvasViewport.tsx').includes('<GridBackground viewportSize={viewportSize} />'),
+    'CanvasViewport must pass untransformed viewportSize into GridBackground'
+  );
+  assert.ok(
+    !readText('src/canvas/GridBackground.tsx').includes('getBoundingClientRect'),
+    'GridBackground must never measure the CSS-scaled #transformWrapper'
+  );
   assert.ok(readText('src/canvas/CanvasViewport.tsx').includes('--wb-inv-scale'));
   assert.ok(readText('src/components/canvas/SelectionOverlay.tsx').includes('--wb-inv-scale'));
   assert.ok(readText('src/components/header/TopBar.tsx').includes('wb-mobile-header-menu'));
@@ -163,6 +216,7 @@ export async function runAllTests() {
     ['test_ink_toolbar_and_zoom_hud_never_collide_horizontally', test_ink_toolbar_and_zoom_hud_never_collide_horizontally],
     ['test_fit_to_screen_respects_safe_insets_and_backwards_compatibility', test_fit_to_screen_respects_safe_insets_and_backwards_compatibility],
     ['test_ruler_initial_length_adapts_for_narrow_viewports', test_ruler_initial_length_adapts_for_narrow_viewports],
+    ['test_grid_covers_full_viewport_across_monitors_and_zooms', test_grid_covers_full_viewport_across_monitors_and_zooms],
     ['test_responsive_source_contracts', test_responsive_source_contracts],
   ];
 

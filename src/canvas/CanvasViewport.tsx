@@ -1387,7 +1387,7 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({ children }) => {
         }}
       >
         {/* Open Whiteboard Adaptive Vector Grid Background */}
-        <GridBackground />
+        <GridBackground viewportSize={viewportSize} />
 
         <div id="canvasContent" style={{ position: 'relative', width: '100%', height: '100%' }}>
           {/* Spatial Viewport-Culled Canvas Entities */}

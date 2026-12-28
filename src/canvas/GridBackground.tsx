@@ -1,4 +1,4 @@
-import React, { memo, useState, useEffect } from 'react';
+import React, { memo } from 'react';
 import { useCanvasStore } from '../store/canvasStore';
 import { useTheme } from '../theme/ThemeProvider';
 import {
@@ -185,49 +185,16 @@ const PatternDefs: React.FC<PatternDefsProps> = memo(
 );
 PatternDefs.displayName = 'PatternDefs';
 
-export const GridBackground: React.FC = memo(() => {
+interface GridBackgroundProps {
+  viewportSize: { width: number; height: number };
+}
+
+export const GridBackground: React.FC<GridBackgroundProps> = memo(({ viewportSize }) => {
   const { camera, gridPattern } = useCanvasStore();
   const { mode } = useTheme();
 
   // Mode-driven colors: pure white / deep slate with crisp high-contrast lines
   const colors = getGridColors(mode);
-
-  const svgRef = React.useRef<SVGSVGElement>(null);
-
-  // Dynamic viewport tracking via ResizeObserver + visualViewport fallback
-  const [viewportSize, setViewportSize] = useState({
-    width: typeof window !== 'undefined' ? (window.visualViewport?.width ?? window.innerWidth) : 1920,
-    height: typeof window !== 'undefined' ? (window.visualViewport?.height ?? window.innerHeight) : 1080,
-  });
-
-  useEffect(() => {
-    function handleResize() {
-      const target = svgRef.current?.parentElement;
-      const rect = target?.getBoundingClientRect();
-      const nextWidth = Math.round(rect?.width || window.visualViewport?.width || window.innerWidth);
-      const nextHeight = Math.round(rect?.height || window.visualViewport?.height || window.innerHeight);
-      setViewportSize((prev) =>
-        prev.width === nextWidth && prev.height === nextHeight
-          ? prev
-          : { width: nextWidth, height: nextHeight }
-      );
-    }
-
-    handleResize();
-    let observer: ResizeObserver | null = null;
-    const observeTarget = svgRef.current?.parentElement;
-    if (typeof ResizeObserver !== 'undefined' && observeTarget) {
-      observer = new ResizeObserver(handleResize);
-      observer.observe(observeTarget);
-    }
-    window.addEventListener('resize', handleResize, { passive: true });
-    window.visualViewport?.addEventListener('resize', handleResize, { passive: true });
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', handleResize);
-      window.visualViewport?.removeEventListener('resize', handleResize);
-    };
-  }, []);
 
   // Determine effective pattern with threshold suppression (< 0.2 scale)
   const effectivePattern = getEffectiveGridPattern(gridPattern, camera.scale);
@@ -250,7 +217,6 @@ export const GridBackground: React.FC = memo(() => {
 
   return (
     <svg
-      ref={svgRef}
       className="canvasBackground"
       style={{
         position: 'absolute',
